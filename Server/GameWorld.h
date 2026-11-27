@@ -4,6 +4,7 @@
 #include <vector>
 #include <functional>
 #include "ServerBomb.h"
+#include "ServerTrain.h"
 #include "FixedStepLoop.h"
 
 /* 수정 - 2026-11-07 */
@@ -42,7 +43,7 @@ public:
     template<class Move>
     void Advance(std::uint64_t elapsedMs, Move stepMovement)
     {
-        clock.Advance(elapsedMs, stepMovement, [this] { StepBomb(); });
+        clock.Advance(elapsedMs, [&] { stepMovement(); StepTrain(nullptr, {}, {}); }, [this] { StepBomb(); });
     }
     bool PlaceBomb(const C2S_Attack& request, const BombOwner& owner);
     /* 수정 - 2026-11-17 */
@@ -62,7 +63,10 @@ public:
     template<class Room, class Move>
     void Advance(Room& room, std::uint64_t elapsedMs, Move stepMovement)
     {
-        clock.Advance(elapsedMs, stepMovement, [this, &room] {
+        clock.Advance(elapsedMs, [&] {
+            stepMovement();
+            StepTrain(nullptr, [&room](const S2C_Train& p) { room.Broadcast(&p); }, {});
+        }, [this, &room] {
             StepBomb([&room](const S2C_Explode& packet) { room.Broadcast(&packet); },
                 [&room](const S2C_BlockBreak& packet) { room.Broadcast(&packet); });
         });
@@ -85,7 +89,14 @@ public:
         HitPlayer (&players)[MAX_ROOM_PLAYER],
         const std::function<void(const S2C_Hit&)>& applyHit = {})
     {
-        clock.Advance(elapsedMs, stepMovement, [this, &room, &players, &applyHit] {
+        clock.Advance(elapsedMs, [&] {
+            stepMovement();
+            StepTrain(players, [&room](const S2C_Train& p) { room.Broadcast(&p); },
+                [&](const S2C_Hit& p) {
+                    if (applyHit) applyHit(p);
+                    room.Broadcast(&p);
+                });
+        }, [this, &room, &players, &applyHit] {
             for (auto& player : players)
                 if (player.invincibleTicks > 0) --player.invincibleTicks;
             StepBomb([&room](const S2C_Explode& p) { room.Broadcast(&p); },
@@ -96,6 +107,10 @@ public:
             });
         });
     }
+    /* 수정 - 2026-11-27 */
+    void StepTrain(HitPlayer* players,
+        const std::function<void(const S2C_Train&)>& broadcast,
+        const std::function<void(const S2C_Hit&)>& hit);
     void CheckHits(HitPlayer (&players)[MAX_ROOM_PLAYER],
         const std::function<void(const S2C_Hit&)>& broadcast);
     void StepBomb();
@@ -115,6 +130,7 @@ private:
     bool TakeItem(ItemOwner& owner, S2C_ItemGet& packet);
     int nextBombId = 0;
     FixedStepLoop clock;
+    ServerTrain train;
     std::vector<ServerBomb> bombs;
     Board board[MapTiles][MapTiles]{};
     MAP_ID mapId = MAP_FOREST;

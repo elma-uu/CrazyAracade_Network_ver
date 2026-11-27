@@ -91,6 +91,7 @@ bool GameWorld::InitBoard(MAP_ID id)
     default: return false;
     }
     clock = FixedStepLoop{};
+    train = ServerTrain{};
     bombs.clear();
     nextBombId = 0;
     mapId = id;
@@ -298,5 +299,38 @@ void GameWorld::CheckHits(HitPlayer (&players)[MAX_ROOM_PLAYER],
             packet.cause = HIT_BOMB;
             if (broadcast) broadcast(packet);
         }
+    }
+}
+
+/* 수정 - 2026-11-27 */
+void GameWorld::StepTrain(HitPlayer* players,
+    const std::function<void(const S2C_Train&)>& broadcast,
+    const std::function<void(const S2C_Hit&)>& hit)
+{
+    if (mapId != MAP_CITY) return;
+    bool wasRunning = train.running;
+    train.Tick();
+    if (wasRunning != train.running && broadcast) {
+        S2C_Train packet{};
+        packet.size = sizeof(packet);
+        packet.type = S2C_TRAIN;
+        packet.spawned = train.running;
+        broadcast(packet);
+    }
+    if (!players) return;
+    for (int slot = 0; slot < MAX_ROOM_PLAYER; ++slot) {
+        auto& player = players[slot];
+        unsigned bit = 1u << slot;
+        if (player.id < 0 || !player.alive || player.invincibleTicks > 0
+            || (train.hitMask & bit) || !train.Covers(player.row, player.col)) continue;
+        train.hitMask |= bit;
+        player.invincibleTicks = 10;
+        S2C_Hit packet{};
+        packet.size = sizeof(packet);
+        packet.type = S2C_HIT;
+        packet.victimId = player.id;
+        packet.attackerId = -1; // 기차는 공격자 플레이어가 없다.
+        packet.cause = HIT_TRAIN;
+        if (hit) hit(packet); // 도시의 시간 5초 차감은 스테이지 규칙 담당 콜백
     }
 }
