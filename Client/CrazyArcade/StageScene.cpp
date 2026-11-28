@@ -100,6 +100,7 @@ void StageScene::FixedUpdate()
     /* 수정 - 2026-11-26 */
     if (mOnline) {
         for (auto& player : mPlayers) if (player) player->UpdateHitEffect();
+        OnNetworkFixedUpdate();
         return; // 이동·피해 판정은 서버가 한다.
     }
     if (IsGameOver()) return;

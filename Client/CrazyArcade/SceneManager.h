@@ -7,6 +7,7 @@ struct S2C_Explode;
 struct S2C_BlockBreak;
 struct S2C_ItemGet;
 struct S2C_Hit;
+struct S2C_Train;
 
 enum class SceneType { Title, Login, Lobby, Room, Select, Forest, City, Ice, Count };
 
@@ -26,6 +27,8 @@ public:
     static bool OnItemGet(const S2C_ItemGet& packet);
     /* 수정 - 2026-11-26 */
     static bool OnHit(const S2C_Hit& packet);
+    /* 수정 - 2026-11-28 */
+    static bool OnTrain(const S2C_Train& packet);
     static bool OnExplode(const S2C_Explode& packet);
     static bool OnAttack(const S2C_Attack& packet);
     static bool OnMapInfo(const S2C_MapInfo& packet);

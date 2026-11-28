@@ -9,6 +9,9 @@ class TileMap;
 class Train : public GameObject {
 public:
     Train();
+    /* 수정 - 2026-11-28 */
+    void SetNetworkRunning(bool running);
+    void UpdateNetwork();
 
     void FixedUpdate() override;
     void Render(HDC hdc) const override;

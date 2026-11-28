@@ -346,6 +346,10 @@ bool NetworkManager::ProcessPacket(unsigned char* packet)
         break;
     /* 수정 - 2026-11-24 */
     /* 수정 - 2026-11-26 */
+    /* 수정 - 2026-11-28 */
+    case S2C_TRAIN:
+        GameClient::OnTrain(reinterpret_cast<S2C_Train*>(packet));
+        break;
     case S2C_HIT:
         GameClient::OnHit(reinterpret_cast<S2C_Hit*>(packet));
         break;
