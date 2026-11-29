@@ -2,6 +2,7 @@
 #include "../Client/CrazyArcade/Player.h"
 #include "../Client/CrazyArcade/TileMap.h"
 #include <cstdio>
+#include "../Client/CrazyArcade/Train.h"
 
 int main()
 {
@@ -32,5 +33,17 @@ int main()
     player.Hit(); // 기존 로컬 호출은 남아 있는 시간을 연장하지 않음
     player.UpdateHitEffect();
     check("CLIENT-HIT-06", !player.IsHit());
+    // 수정 - 2026-11-29: 온라인 기차는 서버 알림 없이 출발하지 않는다.
+    Train train;
+    for (int i = 0; i < 1000; ++i) train.UpdateNetwork();
+    check("CLIENT-TRAIN-01", !train.IsRunning());
+    train.SetNetworkRunning(true);
+    check("CLIENT-TRAIN-02", train.IsRunning());
+    for (int i = 0; i < 364; ++i) train.UpdateNetwork();
+    check("CLIENT-TRAIN-03", !train.IsRunning());
+    train.SetNetworkRunning(true);
+    train.UpdateNetwork();
+    train.SetNetworkRunning(false);
+    check("CLIENT-TRAIN-04", !train.IsRunning() && !train.ShouldDropItems());
     return failed;
 }
