@@ -305,7 +305,8 @@ void GameWorld::CheckHits(HitPlayer (&players)[MAX_ROOM_PLAYER],
 /* 수정 - 2026-11-27 */
 void GameWorld::StepTrain(HitPlayer* players,
     const std::function<void(const S2C_Train&)>& broadcast,
-    const std::function<void(const S2C_Hit&)>& hit)
+    const std::function<void(const S2C_Hit&)>& hit,
+    const std::function<void(const S2C_ItemSpawn&)>& spawn)
 {
     if (mapId != MAP_CITY) return;
     bool wasRunning = train.running;
@@ -317,6 +318,8 @@ void GameWorld::StepTrain(HitPlayer* players,
         packet.spawned = train.running;
         broadcast(packet);
     }
+    /* 수정 - 2026-11-30 */
+    if (train.dropItems) DropTrainItems(spawn);
     if (!players) return;
     for (int slot = 0; slot < MAX_ROOM_PLAYER; ++slot) {
         auto& player = players[slot];
@@ -333,4 +336,30 @@ void GameWorld::StepTrain(HitPlayer* players,
         packet.cause = HIT_TRAIN;
         if (hit) hit(packet); // 도시의 시간 5초 차감은 스테이지 규칙 담당 콜백
     }
+}
+
+/* 수정 - 2026-11-30 */
+// 원본 CityStage::DropItems처럼 빈 칸 목록에서 중복 없이 최대 6칸을 선택한다.
+void GameWorld::DropTrainItems(const std::function<void(const S2C_ItemSpawn&)>& spawn)
+{
+    std::vector<int> emptyTiles;
+    for (int row = 0; row < MapTiles; ++row)
+        for (int col = 0; col < MapTiles; ++col)
+            if (board[row][col].obstacle == 0 && board[row][col].hiddenItem == ITEM_NONE)
+                emptyTiles.push_back(row * MapTiles + col);
+    S2C_ItemSpawn packet{};
+    packet.size = sizeof(packet);
+    packet.type = S2C_ITEM_SPAWN;
+    while (packet.count < 6 && !emptyTiles.empty()) {
+        size_t index = std::rand() % emptyTiles.size();
+        int tile = emptyTiles[index];
+        emptyTiles[index] = emptyTiles.back();
+        emptyTiles.pop_back();
+        int row = tile / MapTiles, col = tile % MapTiles;
+        ITEM_TYPE item = static_cast<ITEM_TYPE>(std::rand() % 4 + 1); // 도시: 시계 포함
+        board[row][col].hiddenItem = item;
+        packet.drops[packet.count++] = {static_cast<unsigned char>(col),
+            static_cast<unsigned char>(row), item};
+    }
+    if (packet.count > 0 && spawn) spawn(packet);
 }
