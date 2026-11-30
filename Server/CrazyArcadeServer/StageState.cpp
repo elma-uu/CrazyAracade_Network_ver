@@ -3,6 +3,9 @@
 
 namespace {
     constexpr int kIceStartHeart = 3;
+    constexpr int kCityStartMs   = 30000;
+    constexpr int kCityBombMs    = 2000;
+    constexpr int kCityTrainMs   = 5000;
 }
 
 void StageState::Init(int mapId)
@@ -22,6 +25,7 @@ void StageState::AddPlayer(int slot, int sessionId)
     p.sessionId = sessionId;
     p.alive = true;
     if (m_mapId == MAP_ICE) p.heart = kIceStartHeart;
+    if (m_mapId == MAP_CITY) p.timeLeftMs = kCityStartMs;
     m_changed = true;
 }
 
@@ -73,6 +77,52 @@ void StageState::OnHit(int victimSlot, int attackerSlot)
 
     if (m_mapId == MAP_FOREST) OnForestHit(victimSlot, attackerSlot);
     else if (m_mapId == MAP_ICE) OnIceHit(victimSlot);
+    else if (m_mapId == MAP_CITY) LoseTime(victimSlot, kCityBombMs);
+}
+
+void StageState::OnTrainHit(int victimSlot)
+{
+    if (m_mapId != MAP_CITY) return;
+    if (!IsValidPlayer(victimSlot)) return;
+    LoseTime(victimSlot, kCityTrainMs);
+}
+
+void StageState::AddTime(int slot, int ms)
+{
+    if (m_mapId != MAP_CITY) return;
+    if (!IsValidPlayer(slot) || ms <= 0) return;
+
+    m_players[slot].timeLeftMs += ms;
+    m_changed = true;
+}
+
+void StageState::StepTimer(int elapsedMs)
+{
+    if (m_mapId != MAP_CITY || elapsedMs <= 0) return;
+
+    for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
+        if (IsValidPlayer(i)) LoseTime(i, elapsedMs);
+    }
+}
+
+void StageState::LoseTime(int slot, int ms)
+{
+    StagePlayer& p = m_players[slot];
+    // 보이는 초가 바뀔 때만 보내서 1초에 한 번 가게 한다
+    int before = ToSeconds(p.timeLeftMs);
+    p.timeLeftMs -= ms;
+    if (p.timeLeftMs <= 0) {
+        p.timeLeftMs = 0;
+        p.alive = false;
+    }
+    if (ToSeconds(p.timeLeftMs) != before || !p.alive)
+        m_changed = true;
+}
+
+int StageState::ToSeconds(int ms)
+{
+    if (ms <= 0) return 0;
+    return (ms + 999) / 1000;
 }
 
 void StageState::OnIceHit(int victimSlot)
@@ -128,7 +178,7 @@ void StageState::Fill(S2C_StageState& out) const
         s.apple = static_cast<unsigned char>(apple);
         s.appleBox = static_cast<unsigned char>(appleBox);
         s.heart = static_cast<unsigned char>(p.heart);
-        s.timeLeft = static_cast<short>(p.timeLeftMs / 1000);   // 초 단위
+        s.timeLeft = static_cast<short>(ToSeconds(p.timeLeftMs));   // 초 단위
         s.alive = p.alive;
     }
 }

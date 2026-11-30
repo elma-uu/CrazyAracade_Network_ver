@@ -1,7 +1,7 @@
 #pragma once
 #include "protocol.h"
 
-// 스테이지 상태 (숲 사과·사과상자, 얼음 하트)
+// 스테이지 상태 (숲 사과·사과상자, 얼음 하트, 도시 남은 시간)
 
 struct StagePlayer {
     int  sessionId = -1;   // -1 = 빈 자리
@@ -24,6 +24,12 @@ public:
     void DepositApples(int slot, int x, int y);
     // 물풍선에 맞았을 때 맵별 규칙 적용
     void OnHit(int victimSlot, int attackerSlot);
+    // 도시: 기차에 치이면 5초 줄어든다
+    void OnTrainHit(int victimSlot);
+    // 도시: 시계 아이템을 먹으면 시간을 더한다
+    void AddTime(int slot, int ms);
+    // 도시: 지난 시간만큼 줄이고, 0이 되면 탈락
+    void StepTimer(int elapsedMs);
     bool IsAlive(int slot) const { return m_players[slot].alive; }
 
     // 사과상자는 시작 모서리 바로 안쪽 칸
@@ -43,6 +49,10 @@ private:
     void OnForestHit(int victimSlot, int attackerSlot);
     // 얼음: 하트 하나 잃고, 다 잃으면 탈락
     void OnIceHit(int victimSlot);
+    // 도시: 시간을 줄이고 0이 되면 탈락
+    void LoseTime(int slot, int ms);
+    // 남은 시간을 초 단위로 (올림)
+    static int ToSeconds(int ms);
 
     int         m_mapId = MAP_FOREST;
     StagePlayer m_players[MAX_ROOM_PLAYER];

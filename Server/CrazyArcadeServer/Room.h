@@ -62,6 +62,10 @@ public:
     void SendStageState();
     // 물풍선에 맞았을 때 (S2C_Hit 처리에서 부른다)
     void OnPlayerHit(int victimSlot, int attackerSlot);
+    // 도시: 기차에 치였을 때 (S2C_Train 충돌 처리에서 부른다)
+    void OnPlayerTrainHit(int victimSlot);
+    // 도시: 게임 중 루프마다 지난 시간을 넘긴다
+    void StepStageTimer(int elapsedMs);
 
     // 대기 중 && 방장 && CanStart() 일 때만 StartGame() 후 true.
     // 안 되면 이유를 로그로 남기고 false
@@ -81,6 +85,9 @@ public:
     int        GetMember(int slot) const  { return m_members[slot]; }
 
 private:
+    // 스테이지가 바뀌었으면 탈락자 이동을 멈추고 S2C_StageState
+    void ApplyStageChange();
+
     int        m_id = 0;
     ROOM_STATE m_state = RS_EMPTY;
     int        m_mapId = MAP_FOREST;

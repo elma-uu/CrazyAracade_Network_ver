@@ -281,13 +281,60 @@ int main()
     // 숲 상자 규칙은 얼음에 안 섞인다
     check("ice has no apple box rule", ice2.Get(1).appleBox == 0 && ice2.Get(1).alive);
 
-    // 도시는 아직 맞아도 상태 변화 없음 (타이머는 11/30)
+    // 11/30 도시: 30초로 시작, 시간이 흐르면 줄고 0이 되면 탈락
     StageState city;
     city.Init(MAP_CITY);
     city.AddPlayer(0, 10);
+    city.AddPlayer(1, 11);
+    check("city start 30s, no heart", city.Get(0).timeLeftMs == 30000 && city.Get(0).heart == 0);
+    check("forest/ice start with no timer", stage.Get(0).timeLeftMs == 0 && ice2.Get(1).timeLeftMs == 0);
+
+    // 1초가 지나기 전에는 보내지 않는다
     city.ClearChanged();
-    city.OnHit(0, -1);
-    check("city hit -> no stage change yet", city.Get(0).alive && city.Get(0).heart == 0 && !city.IsChanged());
+    for (int i = 0; i < 83; ++i) city.StepTimer(12);   // 996ms
+    check("city under 1s -> not sent", city.Get(0).timeLeftMs == 29004 && !city.IsChanged());
+    city.StepTimer(12);
+    check("city 1s passed -> sent once", city.Get(0).timeLeftMs == 28992 && city.IsChanged());
+
+    S2C_StageState cityPkt;
+    city.Fill(cityPkt);
+    check("city packet timeLeft 29 (rounded up)", cityPkt.players[0].timeLeft == 29 && cityPkt.players[1].timeLeft == 29);
+
+    // 물풍선 2초, 기차 5초, 시계 +5초
+    city.OnHit(0, 1);
+    check("city bomb hit -> -2s", city.Get(0).timeLeftMs == 26992 && city.Get(0).alive);
+    city.OnTrainHit(0);
+    check("city train hit -> -5s", city.Get(0).timeLeftMs == 21992);
+    city.AddTime(0, 5000);
+    check("city clock -> +5s", city.Get(0).timeLeftMs == 26992);
+
+    // 다른 맵에서는 기차·시계가 안 먹힌다
+    ice2.OnTrainHit(1);
+    ice2.AddTime(1, 5000);
+    check("ice ignores train and clock", ice2.Get(1).heart == 3 && ice2.Get(1).timeLeftMs == 0);
+
+    // 0이 되면 탈락, 이후로는 그대로
+    city.ClearChanged();
+    city.StepTimer(27000);
+    check("city time 0 -> eliminated", city.Get(0).timeLeftMs == 0 && !city.Get(0).alive && city.IsChanged());
+    check("city other player still has 2s", city.Get(1).timeLeftMs == 1992 && city.Get(1).alive);
+    city.StepTimer(2000);
+    check("city other player runs out", city.Get(1).timeLeftMs == 0 && !city.Get(1).alive);
+    city.ClearChanged();
+    city.StepTimer(1000);
+    city.OnTrainHit(0);
+    city.AddTime(0, 5000);
+    check("city eliminated ignores timer/train/clock", city.Get(0).timeLeftMs == 0 && !city.IsChanged());
+
+    // 기차에 치여 한 번에 0 아래로 가도 0에서 멈춘다
+    StageState c2;
+    c2.Init(MAP_CITY);
+    c2.AddPlayer(0, 10);
+    c2.StepTimer(27000);
+    c2.OnTrainHit(0);
+    S2C_StageState c2Pkt;
+    c2.Fill(c2Pkt);
+    check("city train below 0 -> 0, eliminated", c2.Get(0).timeLeftMs == 0 && c2Pkt.players[0].timeLeft == 0 && !c2Pkt.players[0].alive);
 
     printf(failed == 0 ? "ALL PASS\n" : "FAILED: %d\n", failed);
     return failed;
