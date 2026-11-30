@@ -22,6 +22,14 @@ static bool CanWalkAll(int row, int col)
 }
 static void IgnoreMove(const S2C_Move&) {}
 
+static int CountAlive(const StageState& stage)
+{
+    int count = 0;
+    for (int i = 0; i < MAX_ROOM_PLAYER; ++i)
+        if (stage.Get(i).sessionId != -1 && stage.Get(i).alive) count++;
+    return count;
+}
+
 // Room::StepMovement처럼 이동하고 사과상자 검사
 static void Run(PlayerMovement& move, StageState& stage, int steps)
 {
@@ -185,6 +193,63 @@ int main()
     if (!es.IsAlive(0)) em.Eliminate(0);
     Run(em, es, 8 * 3);
     check("eliminated -> stops moving", em.Get(0).x == 0 && !em.Get(0).alive);
+
+    // 11/29 스테이지 규칙 검증: 4명이 한 판을 끝까지
+    StageState fg;
+    fg.Init(MAP_FOREST);
+    for (int i = 0; i < MAX_ROOM_PLAYER; ++i) fg.AddPlayer(i, 20 + i);
+    fg.AddApples(1, 2);
+    fg.DepositApples(1, MAP_TILES - 2, 1);   // 1번 상자에 2개
+    fg.AddApples(2, 5);
+    fg.OnHit(2, 3);   // 3번이 2번 사과 5개를 뺏음
+    fg.OnHit(3, 0);   // 0번이 다시 3번에게서 뺏음
+    check("forest chain steal", fg.Get(2).apple == 0 && fg.Get(3).apple == 0 && fg.Get(0).apple == 5);
+
+    fg.OnHit(2, 0);   // 사과·상자 없음 -> 탈락
+    fg.OnHit(1, 0);
+    fg.OnHit(1, 0);   // 상자 2 -> 0
+    check("forest box empties before elimination", fg.Get(1).appleBox == 0 && fg.Get(1).alive && !fg.Get(2).alive);
+    fg.OnHit(1, 3);
+    fg.OnHit(3, 0);
+    check("forest last one standing", CountAlive(fg) == 1 && fg.IsAlive(0) && fg.Get(0).apple == 5);
+
+    StageState ig;
+    ig.Init(MAP_ICE);
+    for (int i = 0; i < MAX_ROOM_PLAYER; ++i) ig.AddPlayer(i, 20 + i);
+    for (int victim = 1; victim < MAX_ROOM_PLAYER; ++victim)
+        for (int n = 0; n < 3; ++n) ig.OnHit(victim, 0);
+    ig.OnHit(0, 0);
+    S2C_StageState igPkt;
+    ig.Fill(igPkt);
+    check("ice last one standing with 2 hearts", CountAlive(ig) == 1 && igPkt.players[0].alive && igPkt.players[0].heart == 2);
+    check("ice eliminated hearts are 0 in packet",
+          igPkt.players[1].heart == 0 && igPkt.players[2].heart == 0 && igPkt.players[3].heart == 0);
+
+    // 3명 방: 빈 자리는 맞아도 무시하고 패킷에도 -1
+    StageState three;
+    three.Init(MAP_ICE);
+    for (int i = 0; i < 3; ++i) three.AddPlayer(i, 30 + i);
+    three.ClearChanged();
+    three.OnHit(3, 0);
+    three.OnHit(-1, 0);
+    three.OnHit(MAX_ROOM_PLAYER, 0);
+    S2C_StageState threePkt;
+    three.Fill(threePkt);
+    check("empty or bad slot hit ignored", !three.IsChanged() && threePkt.players[3].id == -1 && !threePkt.players[3].alive);
+
+    // 사과가 255개를 넘어도 패킷은 255
+    StageState big;
+    big.Init(MAP_FOREST);
+    big.AddPlayer(0, 10);
+    big.AddApples(0, 300);
+    S2C_StageState bigPkt;
+    big.Fill(bigPkt);
+    check("apple count clamped to 255 in packet", bigPkt.players[0].apple == 255 && big.Get(0).apple == 300);
+
+    // 다음 판을 다른 맵으로 시작하면 지난 판 값이 남지 않는다
+    ig.Init(MAP_FOREST);
+    ig.AddPlayer(0, 20);
+    check("new game clears last game", ig.Get(0).heart == 0 && ig.Get(0).alive && ig.Get(1).sessionId == -1);
 
     // 11/27 얼음: 하트 3개로 시작, 맞을 때마다 하나씩, 다 잃으면 탈락
     StageState ice2;
