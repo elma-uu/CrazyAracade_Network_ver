@@ -347,6 +347,10 @@ bool NetworkManager::ProcessPacket(unsigned char* packet)
     /* 수정 - 2026-11-24 */
     /* 수정 - 2026-11-26 */
     /* 수정 - 2026-11-28 */
+    /* 수정 - 2026-12-01 */
+    case S2C_ITEM_SPAWN:
+        GameClient::OnItemSpawn(reinterpret_cast<S2C_ItemSpawn*>(packet));
+        break;
     case S2C_TRAIN:
         GameClient::OnTrain(reinterpret_cast<S2C_Train*>(packet));
         break;

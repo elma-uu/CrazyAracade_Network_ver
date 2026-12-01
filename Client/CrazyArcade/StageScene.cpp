@@ -58,6 +58,7 @@ void StageScene::OnEnter()
 void StageScene::ApplyMapInfo(const S2C_MapInfo& packet)
 {
     mNetworkBombs.clear();
+    OnNetworkMapReset();
     static_assert(TileMap::Size == MAP_TILES);
     for (int row = 0; row < MAP_TILES; ++row) {
         for (int col = 0; col < MAP_TILES; ++col) {
@@ -329,6 +330,7 @@ bool StageScene::OnItemGet(const S2C_ItemGet& packet)
     const auto& start = GameClient::GameStart();
     for (int i = 0; i < MaxPlayers; ++i) {
         if (!mPlayers[i] || start.players[i].id != packet.id) continue;
+        OnNetworkItemRemoved(packet.y, packet.x);
         mMap.At(packet.y, packet.x).item = ItemType::None;
         // 직접 증가시키지 않고 서버가 계산한 최종 능력치를 반영한다.
         mPlayers[i]->SetBombRange(packet.bombReach);

@@ -40,6 +40,7 @@ class FloatingItem : public GameObject {
 public:
     FloatingItem(ItemType type, POINT from, int targetRow, int targetCol, TileMap& map);
 
+    bool Targets(int row, int col) const { return row == mTargetRow && col == mTargetCol; }
     void FixedUpdate() override;
     void Render(HDC hdc) const override;
 

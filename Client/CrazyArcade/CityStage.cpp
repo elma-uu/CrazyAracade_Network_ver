@@ -187,4 +187,43 @@ bool CityStage::OnTrain(const S2C_Train& packet)
 void CityStage::OnNetworkFixedUpdate()
 {
     mTrain.UpdateNetwork();
+    for (auto& item : mFloatingItems) item->FixedUpdate();
+    mFloatingItems.erase(std::remove_if(mFloatingItems.begin(), mFloatingItems.end(),
+        [](const auto& item) { return item->IsDead(); }), mFloatingItems.end());
+}
+
+/* 수정 - 2026-12-01 */
+bool CityStage::OnItemSpawn(const S2C_ItemSpawn& packet)
+{
+    if (!IsOnline() || packet.size != sizeof(packet) || packet.type != S2C_ITEM_SPAWN
+        || packet.count > 6) return false;
+    // 전부 확인한 뒤 반영하여 잘못된 패킷의 일부만 화면에 남지 않게 한다.
+    for (int i = 0; i < packet.count; ++i) {
+        const auto& drop = packet.drops[i];
+        if (!TileMap::InBounds(drop.y, drop.x) || drop.item < ITEM_POWER || drop.item > ITEM_CLOCK)
+            return false;
+        for (int j = 0; j < i; ++j)
+            if (drop.x == packet.drops[j].x && drop.y == packet.drops[j].y) return false;
+    }
+    for (int i = 0; i < packet.count; ++i) {
+        const auto& drop = packet.drops[i];
+        OnNetworkItemRemoved(drop.y, drop.x);
+        mMap.At(drop.y, drop.x).item = ItemType::None;
+        mFloatingItems.push_back(std::make_unique<FloatingItem>(static_cast<ItemType>(drop.item),
+            mTrain.GetDropOrigin(), drop.y, drop.x, mMap));
+    }
+    return true;
+}
+
+void CityStage::OnNetworkItemRemoved(int row, int col)
+{
+    // 비행 중 획득한 아이템이 착지하면서 다시 나타나지 않도록 제거한다.
+    mFloatingItems.erase(std::remove_if(mFloatingItems.begin(), mFloatingItems.end(),
+        [&](const auto& item) { return item->Targets(row, col); }), mFloatingItems.end());
+}
+
+void CityStage::OnNetworkMapReset()
+{
+    mFloatingItems.clear();
+    mTrain.SetNetworkRunning(false);
 }

@@ -7,6 +7,7 @@
 class CityStage : public StageScene {
 public:
     /* 수정 - 2026-11-28 */
+    bool OnItemSpawn(const S2C_ItemSpawn& packet) override;
     bool OnTrain(const S2C_Train& packet) override;
     void AddTime(Player& player, int seconds) override;
 
@@ -15,6 +16,8 @@ protected:
     POINT GetSpawnTile(int playerIndex) const override;
     void OnFixedUpdate() override;
     void OnNetworkFixedUpdate() override;
+    void OnNetworkItemRemoved(int row, int col) override;
+    void OnNetworkMapReset() override;
 
     void OnPlayerHit(Player& victim, Player& attacker) override;
 

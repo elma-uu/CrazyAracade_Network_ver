@@ -134,3 +134,12 @@ bool SceneManager::OnTrain(const S2C_Train& packet)
     auto* stage = dynamic_cast<StageScene*>(sActive.get());
     return stage && stage->OnTrain(packet);
 }
+
+
+/* 수정 - 2026-12-01 */
+bool SceneManager::OnItemSpawn(const S2C_ItemSpawn& packet)
+{
+    ApplyPendingChange();
+    auto* stage = dynamic_cast<StageScene*>(sActive.get());
+    return stage && stage->OnItemSpawn(packet);
+}
