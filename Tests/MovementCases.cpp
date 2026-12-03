@@ -4,9 +4,11 @@
 //   MovementCases.exe
 #include "../Server/CrazyArcadeServer/PlayerMovement.h"
 #include "../Server/GameWorld.h"
+#include "../Client/CrazyArcade/NetInterp.h"
 #include <cstdio>
 #include <cmath>
 #include <vector>
+#include <deque>
 
 static int failed = 0;
 static void check(const char* id, bool passed)
@@ -29,17 +31,22 @@ static void ClearMap()
             blocked[r][c] = false;
 }
 
-// 클라 보간과 같은 계산
+// 클라 보간: Player가 쓰는 NetInterp 그대로 (12/3)
 struct ClientPlayer {
-    float px = 0, py = 0, destX = 0, destY = 0, speed = 1.0f;
-    int dir = IN_DOWN;
+    float px = 0, py = 0;
+    NetInterp net;
+    void SetNetMove(const S2C_Move& m) { net.SetMove(px, py, m.x, m.y, m.destX, m.destY, m.speed); }
+    void Update(float dt) { net.Update(px, py, dt); }
+};
 
+// 12/2까지의 보간 (받을 때마다 출발 칸으로 옮김). 지연 테스트에서 비교용
+struct OldSnapClient {
+    float px = 0, py = 0, destX = 0, destY = 0, speed = 1.0f;
     void SetNetMove(const S2C_Move& m)
     {
         px = m.x; py = m.y;
         destX = m.destX; destY = m.destY;
         speed = m.speed;
-        dir = m.dir;
     }
     static float Toward(float cur, float target, float step)
     {
@@ -52,6 +59,73 @@ struct ClientPlayer {
         px = Toward(px, destX, step);
         py = Toward(py, destY, step);
     }
+};
+
+// 지연 시뮬레이션 결과
+struct LagResult {
+    int   finalX = 0, finalY = 0;     // 서버 최종 칸
+    float clientX = 0, clientY = 0;   // 클라 최종 위치
+    float maxJump = 0;                // 한 프레임(16ms)에 움직인 최대 거리
+    float maxBehind = 0;              // 서버보다 뒤처진 최대 거리
+    int   stallFrames = 0;            // 서버는 움직이는데 클라가 멈춰 있던 프레임 수
+};
+
+// 서버 12ms / 클라 16ms. 패킷은 delayMs(보낸 시각) 뒤에 도착하되 TCP처럼 순서는 유지
+// 입력: 오른쪽 → 아래 → 왼쪽 → 뗌
+template<class Client, class DelayFn>
+static LagResult RunWithLag(DelayFn delayMs)
+{
+    ClearMap();
+    PlayerMovement mv;
+    mv.Spawn(0, 7, 0, 0);
+    Client cl;
+    struct InFlight { int arrive; S2C_Move m; };
+    std::deque<InFlight> wire;
+    int lastArrive = 0, serverMs = 0;
+    auto onMove = [&](const S2C_Move& m) {
+        int arrive = serverMs + delayMs(serverMs);
+        if (arrive < lastArrive) arrive = lastArrive;   // 순서 유지
+        lastArrive = arrive;
+        wire.push_back({ arrive, m });
+    };
+
+    LagResult r;
+    float prevX = 0, prevY = 0;
+    for (int clientMs = 0; clientMs <= 3000; clientMs += 16) {
+        unsigned char dir = IN_NONE;
+        if (clientMs < 600) dir = IN_RIGHT;
+        else if (clientMs < 1000) dir = IN_DOWN;
+        else if (clientMs < 1500) dir = IN_LEFT;
+        mv.SetInput(0, dir);
+        float serverBefore = mv.Get(0).px + mv.Get(0).py;
+        while (serverMs + 12 <= clientMs) {
+            mv.Step(CanWalk, onMove);
+            serverMs += 12;
+        }
+        bool serverMoving = (mv.Get(0).px + mv.Get(0).py) != serverBefore;
+        while (!wire.empty() && wire.front().arrive <= clientMs) {
+            cl.SetNetMove(wire.front().m);
+            wire.pop_front();
+        }
+        cl.Update(0.016f);
+
+        float jump = std::fabs(cl.px - prevX) + std::fabs(cl.py - prevY);
+        if (jump > r.maxJump) r.maxJump = jump;
+        if (serverMoving && clientMs > 400 && clientMs < 1500 && jump == 0.0f) ++r.stallFrames;
+        float behind = std::fabs(cl.px - mv.Get(0).px) + std::fabs(cl.py - mv.Get(0).py);
+        if (behind > r.maxBehind) r.maxBehind = behind;
+        prevX = cl.px; prevY = cl.py;
+    }
+    r.finalX = mv.Get(0).x; r.finalY = mv.Get(0).y;
+    r.clientX = cl.px; r.clientY = cl.py;
+    return r;
+}
+
+// 들쭉날쭉한 지연 (30~150ms, 같은 씨앗이면 같은 값)
+struct Jitter {
+    unsigned seed;
+    int lo, hi;
+    int operator()(int) { seed = seed * 1103515245u + 12345u; return lo + static_cast<int>((seed >> 16) % (hi - lo + 1)); }
 };
 
 int main()
@@ -204,6 +278,49 @@ int main()
         printf("  server tile (%d,%d)  client (%.2f,%.2f)\n", s.x, s.y, cl.px, cl.py);
         check("SYNC-01", s.x == s.destX && s.y == s.destY && cl.px == (float)s.x && cl.py == (float)s.y);
         check("SYNC-02", closeEnough);
+    }
+
+    // ---- 12/3 이동 지연 테스트·보간 보정 ----
+    // 한 프레임 정상 이동 = 1.0 × 10.42칸/초 × 0.016초 = 0.167칸, 따라잡기 1.3배면 0.217칸
+    {
+        // LAG-01 고정 100ms 지연: 같은 칸에 도착, 튐 없음
+        LagResult r = RunWithLag<ClientPlayer>([](int) { return 100; });
+        printf("  LAG-01 100ms: final (%d,%d) client (%.2f,%.2f) maxJump %.3f maxBehind %.2f\n",
+               r.finalX, r.finalY, r.clientX, r.clientY, r.maxJump, r.maxBehind);
+        check("LAG-01", r.clientX == (float)r.finalX && r.clientY == (float)r.finalY && r.maxJump < 0.23f);
+
+        // LAG-02 30~150ms 들쭉날쭉: 예전 방식은 튀고, 지금은 한 프레임 0.23칸 미만으로 부드럽게
+        LagResult oldR = RunWithLag<OldSnapClient>(Jitter{ 7, 30, 150 });
+        LagResult newR = RunWithLag<ClientPlayer>(Jitter{ 7, 30, 150 });
+        printf("  LAG-02 jitter: old maxJump %.3f stall %d / new maxJump %.3f stall %d maxBehind %.2f\n",
+               oldR.maxJump, oldR.stallFrames, newR.maxJump, newR.stallFrames, newR.maxBehind);
+        check("LAG-02", newR.clientX == (float)newR.finalX && newR.clientY == (float)newR.finalY
+                        && newR.maxJump < 0.23f && newR.maxJump < oldR.maxJump);
+
+        // LAG-03 들쭉날쭉해도 뒤처짐은 (최대 지연 150ms만큼 + 한 칸) 안쪽
+        check("LAG-03", newR.maxBehind < 150.0f / 96.0f + 1.0f);
+
+        // LAG-04 따라잡기: 멈춰 있는 프레임이 예전보다 많지 않음
+        check("LAG-04", newR.stallFrames <= oldR.stallFrames);
+
+        // LAG-05 1초 끊겼다 몰려옴: 너무 멀어지면 출발 칸으로 옮기고 결국 같은 칸
+        LagResult spike = RunWithLag<ClientPlayer>([](int sentMs) { return (sentMs > 300 && sentMs < 1300) ? 1000 : 50; });
+        printf("  LAG-05 spike: final (%d,%d) client (%.2f,%.2f) maxJump %.3f\n",
+               spike.finalX, spike.finalY, spike.clientX, spike.clientY, spike.maxJump);
+        check("LAG-05", spike.clientX == (float)spike.finalX && spike.clientY == (float)spike.finalY);
+    }
+    {
+        // LAG-06 모서리: 오른쪽으로 가던 중(2.6, 0)에 "3,0 → 3,1" 이 오면 (3,0)을 지나 아래로 (대각선 없음)
+        NetInterp n;
+        float px = 2.6f, py = 0.0f;
+        n.Reset(px, py);
+        n.SetMove(px, py, 3, 0, 3, 1, 1.0f);
+        bool noDiagonal = true;
+        for (int i = 0; i < 20; ++i) {
+            n.Update(px, py, 0.016f);
+            if (px < 3.0f && py > 0.0f) noDiagonal = false;
+        }
+        check("LAG-06", noDiagonal && px == 3.0f && py == 1.0f);
     }
 
     printf("failed: %d\n", failed);

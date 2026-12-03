@@ -72,8 +72,7 @@ void Player::Spawn(int col, int row)
 {
     mPx = static_cast<float>(col);
     mPy = static_cast<float>(row);
-    mNetDestX = mPx;
-    mNetDestY = mPy;
+    mNet.Reset(mPx, mPy);
     mFacing = Dir::Down;
     mAnimFrame = 0;
     mSpeed = 1.0f;
@@ -92,8 +91,7 @@ void Player::Die()
     mDead = true;
     mDieMs = 0;
     mHitTimerMs = 0;
-    mNetDestX = mPx;
-    mNetDestY = mPy;
+    mNet.Reset(mPx, mPy);
 }
 
 int Player::KeyOf(Dir dir) const
@@ -218,11 +216,8 @@ void Player::SetNetMove(int x, int y, int destX, int destY, int dir, float speed
 {
     if (mDead) return;
 
-    // 출발 칸에서 다시 시작
-    mPx = (float)x;
-    mPy = (float)y;
-    mNetDestX = (float)destX;
-    mNetDestY = (float)destY;
+    // 가까우면 지금 자리에서 이어 가고, 너무 멀면 출발 칸으로 (NetInterp)
+    mNet.SetMove(mPx, mPy, x, y, destX, destY, speed);
     mSpeed = speed;
 
     if (dir == IN_UP) mFacing = Dir::Up;
@@ -231,7 +226,7 @@ void Player::SetNetMove(int x, int y, int destX, int destY, int dir, float speed
     else if (dir == IN_RIGHT) mFacing = Dir::Right;
 }
 
-// 서버와 같은 빠르기로 목적 칸까지 간다
+// 서버와 같은 빠르기로 목적 칸까지 간다 (밀렸으면 1.3배로 따라잡기)
 void Player::UpdateNetMove(float deltaTime)
 {
     if (mDead) {
@@ -240,11 +235,7 @@ void Player::UpdateNetMove(float deltaTime)
     }
     if (mHitTimerMs > 0) mHitTimerMs -= (int)(deltaTime * 1000);
 
-    if (mPx == mNetDestX && mPy == mNetDestY) return;   // 도착해서 멈춤
-
-    float step = mSpeed * (1000.0f / 96.0f) * deltaTime;
-    mPx = MoveToward(mPx, mNetDestX, step);
-    mPy = MoveToward(mPy, mNetDestY, step);
+    if (!mNet.Update(mPx, mPy, deltaTime)) return;   // 도착해서 멈춤
 
     // 걷기 그림 넘기기
     mNetAnimMs += deltaTime * 1000;

@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "GameObject.h"
 #include "Item.h"
+#include "NetInterp.h"
 
 class TileMap;
 
@@ -84,8 +85,8 @@ private:
     int mHitTimerMs = 0;
     int mPickedItems[static_cast<int>(ItemType::Count)] = {};
 
-    // 온라인 보간
-    float mNetDestX = 0, mNetDestY = 0;
+    // 온라인 보간 (12/3: 지연 보정, NetInterp.h)
+    NetInterp mNet;
     float mNetAnimMs = 0;   // 걷기 그림 넘기는 시간
 
     bool  mDead = false;
