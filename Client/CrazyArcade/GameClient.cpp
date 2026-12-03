@@ -3,6 +3,8 @@
 #include "NetworkManager.h"
 #include "Input.h"
 #include "Gfx.h"
+#include "AudioManager.h"
+#include "StageSound.h"
 #include <cstdio>
 
 std::wstring GameClient::sMyName;
@@ -412,9 +414,18 @@ bool GameClient::TakeMove(int slot, MoveView& out)
 }
 
 // 서버가 보낸 스테이지 상태. id로 자리를 찾아 저장 (HUD가 그린다)
+// 12/2: 바뀐 값으로 효과음 (탈락 Die, 내 사과·상자·시간 증가 Acting). 첫 상태는 시작 값이라 소리 없음
 void GameClient::OnStageState(const S2C_StageState* p)
 {
     if (!sInGame) return;
+
+    StageSound::Effect effect = StageSound::Effect::None;
+    auto snapshot = [](const StageView& v) {
+        StageSound::Snapshot s;
+        s.apple = v.apple; s.appleBox = v.appleBox; s.heart = v.heart;
+        s.timeLeft = v.timeLeft; s.alive = v.alive;
+        return s;
+    };
 
     for (int k = 0; k < MAX_ROOM_PLAYER; ++k) {
         const STAGE_PLAYER& s = p->players[k];
@@ -426,13 +437,20 @@ void GameClient::OnStageState(const S2C_StageState* p)
         if (slot == -1) continue;
 
         StageView& v = sStage[slot];
+        StageSound::Snapshot before = snapshot(v);
         v.apple = s.apple;
         v.appleBox = s.appleBox;
         v.heart = s.heart;
         v.timeLeft = s.timeLeft;
         v.alive = s.alive;
+
+        if (sHasStage)
+            effect = StageSound::Merge(effect, StageSound::Pick(before, snapshot(v), slot == sGameStart.mySlot));
     }
     sHasStage = true;
+
+    if (const char* file = StageSound::FileOf(effect))
+        Audio::PlayEffect(file);
 }
 
 void GameClient::OnEcho(const S2C_Echo* p)

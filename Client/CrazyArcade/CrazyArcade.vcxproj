@@ -216,6 +216,7 @@ xcopy /y /d /i "$(ProjectDir)Resource\Font\*.ttf" "$(OutDir)Resource\Font\"</Com
     <ClInclude Include="SceneManager.h" />
     <ClInclude Include="SelectScene.h" />
     <ClInclude Include="StageScene.h" />
+    <ClInclude Include="StageSound.h" />
     <ClInclude Include="targetver.h" />
     <ClInclude Include="TileMap.h" />
     <ClInclude Include="Time.h" />
