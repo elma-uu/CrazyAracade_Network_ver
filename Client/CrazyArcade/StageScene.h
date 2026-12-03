@@ -95,4 +95,11 @@ private:
     };
     std::vector<NetworkBomb> mNetworkBombs;
     int mWinner = -1;
+
+    // 12/4 온라인 안내: 내가 탈락하면 관전 띠, 연결이 끊기면 안내 창 (확인하거나 8초 뒤 로그인 화면)
+    void RenderOnlineOverlay(HDC hdc) const;
+    bool UpdateConnectionLost();   // 끊겼으면 true
+    bool        mLost = false;
+    ULONGLONG   mLostAt = 0;
+    std::wstring mLostReason;
 };

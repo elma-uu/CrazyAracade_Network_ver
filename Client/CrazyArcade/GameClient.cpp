@@ -60,6 +60,9 @@ void GameClient::Update()
     // 서버 패킷을 먼저 처리한다
     NetworkManager::Poll();
     if (NetworkManager::ConsumeConnectionLost()) {
+        // 12/4: 게임 중이면 게임 화면이 끊김 안내를 띄우고, 확인하면 StageScene이 ResetLogin
+        // (여기서 바로 지우면 안내 뒤의 카드·닉네임이 먼저 사라진다)
+        if (sInGame) return;
         ResetLogin();
         ShowNotice(L"연결 끊김: " + NetworkManager::LastError());
     }
@@ -337,6 +340,14 @@ void GameClient::OnRoomInfo(const S2C_RoomInfo* p)
 void GameClient::OnPlayerLeave(const S2C_PlayerLeave* p)
 {
     if (sJoinState != JoinState::Joined) return;
+    // 12/4: 게임 중이면 카드에 "나감" (탈락과 구분)
+    if (sInGame) {
+        for (StartPlayerView& v : sGameStart.players) {
+            if (!v.exist || v.id != p->id || v.left) continue;
+            v.left = true;
+            ShowNotice(v.name + L" 님이 게임에서 나갔어요");
+        }
+    }
     for (RoomPlayerView& v : sRoom.players)
         if (v.exist && v.id == p->id) v = RoomPlayerView{};
     sRoom.hostSlot = p->newHostSlot;

@@ -91,6 +91,7 @@ public:
         std::wstring name;            // 대기방 정보에서 찾은 닉네임
         int          col = 0, row = 0;  // 시작 칸
         int          color = 0;
+        bool         left = false;     // 12/4: 게임 중에 나감 (S2C_PlayerLeave)
     };
     struct GameStartInfo {
         MAP_ID          map = MAP_FOREST;
