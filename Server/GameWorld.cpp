@@ -155,19 +155,38 @@ void GameWorld::StepBomb()
 void GameWorld::StepBomb(const std::function<void(const S2C_Explode&)>& broadcast,
     const std::function<void(const S2C_BlockBreak&)>& blockBreak)
 {
-    for (ServerBomb& bomb : bombs) {
-        if (bomb.Tick()) {
-            ResolveExplosion(bomb, blockBreak);
-            S2C_Explode packet{};
-            packet.size = sizeof(packet);
-            packet.type = S2C_EXPLODE;
-            packet.bombId = bomb.id;
-            packet.reachLeft = static_cast<unsigned char>(bomb.reachL);
-            packet.reachRight = static_cast<unsigned char>(bomb.reachR);
-            packet.reachUp = static_cast<unsigned char>(bomb.reachU);
-            packet.reachDown = static_cast<unsigned char>(bomb.reachD);
-            if (broadcast) broadcast(packet);
+    /* 수정 - 2026-12-03 */
+    std::vector<size_t> pending;
+    // 각 물풍선의 시간은 틱당 한 번만 줄인다.
+    for (size_t i = 0; i < bombs.size(); ++i)
+        if (bombs[i].Tick()) pending.push_back(i);
+
+    auto igniteCovered = [&] {
+        for (const auto& flame : bombs) {
+            if (flame.state != ServerBomb::Exploding) continue;
+            for (size_t i = 0; i < bombs.size(); ++i) {
+                auto& target = bombs[i];
+                if (target.state != ServerBomb::Fuse || !flame.Covers(target.row, target.col)) continue;
+                target.state = ServerBomb::Exploding;
+                target.ticksLeft = ServerBomb::FlameTicks;
+                pending.push_back(i); // 상태를 먼저 바꾸므로 중복 예약되지 않는다.
+            }
         }
+    };
+    igniteCovered(); // 이미 남아 있는 물줄기 위에 설치한 경우
+    for (size_t next = 0; next < pending.size(); ++next) {
+        ServerBomb& bomb = bombs[pending[next]];
+        ResolveExplosion(bomb, blockBreak);
+        S2C_Explode packet{};
+        packet.size = sizeof(packet);
+        packet.type = S2C_EXPLODE;
+        packet.bombId = bomb.id;
+        packet.reachLeft = static_cast<unsigned char>(bomb.reachL);
+        packet.reachRight = static_cast<unsigned char>(bomb.reachR);
+        packet.reachUp = static_cast<unsigned char>(bomb.reachU);
+        packet.reachDown = static_cast<unsigned char>(bomb.reachD);
+        if (broadcast) broadcast(packet);
+        igniteCovered(); // 같은 틱에서 연쇄 폭발까지 처리
     }
 
     bombs.erase(std::remove_if(bombs.begin(), bombs.end(),
@@ -283,6 +302,8 @@ bool GameWorld::TakeItem(ItemOwner& owner, S2C_ItemGet& packet)
 void GameWorld::CheckHits(HitPlayer (&players)[MAX_ROOM_PLAYER],
     const std::function<void(const S2C_Hit&)>& broadcast)
 {
+    /* 수정 - 2026-12-03: 규칙 콜백 전에 이 틱의 피격 대상을 확정한다. */
+    std::vector<S2C_Hit> hits;
     for (auto& bomb : bombs) {
         for (int slot = 0; slot < MAX_ROOM_PLAYER; ++slot) {
             HitPlayer& player = players[slot];
@@ -297,9 +318,10 @@ void GameWorld::CheckHits(HitPlayer (&players)[MAX_ROOM_PLAYER],
             packet.victimId = player.id;
             packet.attackerId = bomb.ownerId;
             packet.cause = HIT_BOMB;
-            if (broadcast) broadcast(packet);
+            hits.push_back(packet);
         }
     }
+    for (const auto& packet : hits) if (broadcast) broadcast(packet);
 }
 
 /* 수정 - 2026-11-27 */
