@@ -80,6 +80,21 @@ void StageScene::Update(float deltaTime)
     if (mOnline) {
         // 끊기면 안내 창을 띄우고, 확인하면 로그인 화면으로 (12/4)
         if (UpdateConnectionLost()) return;
+
+        // 11/24 게임이 끝났으면 입력을 보내지 않고 결과 화면만 (서버도 이미 방 상태로 돌려놨다)
+        if (GameClient::HasGameOver()) {
+            if (!mResultSoundPlayed) {
+                mResultSoundPlayed = true;
+                const auto& start = GameClient::GameStart();
+                const int me = start.mySlot;
+                const bool won = me >= 0 && GameClient::GameOver().winnerId >= 0
+                              && GameClient::GameOver().winnerId == start.players[me].id;
+                Audio::StopMusic();
+                Audio::PlayEffect(won ? "Win.wav" : "Lose.wav");
+            }
+            return;
+        }
+
         UpdateOnlineInput();
 
         // 서버가 보낸 이동 반영
@@ -263,7 +278,9 @@ void StageScene::Render(HDC hdc)
     RenderMap(hdc);
     if (mOnline) {
         RenderOnlineHud(hdc);
-        RenderOnlineOverlay(hdc);
+        // 결과 화면이 탈락 띠보다 위. 연결이 끊겼으면 끊김 안내 창이 우선 (RenderOnlineOverlay)
+        if (GameClient::HasGameOver() && !mLost) RenderOnlineResult(hdc);
+        else RenderOnlineOverlay(hdc);
         return;
     }
     RenderHud(hdc);
@@ -549,4 +566,62 @@ bool StageScene::OnHit(const S2C_Hit& packet)
         return true;
     }
     return false;
+}
+
+// 11/24 결과 화면 (S2C_GameOver): 내 승/패 배너, 끝난 이유, 참가자별 결과
+// 대기방으로 돌아가는 것은 11/25
+void StageScene::RenderOnlineResult(HDC hdc) const
+{
+    const GameClient::GameOverInfo& over = GameClient::GameOver();
+    const GameClient::GameStartInfo& start = GameClient::GameStart();
+    const int me = start.mySlot;
+    const int myId = (me >= 0) ? start.players[me].id : -1;
+    const bool draw = over.winnerId < 0;
+    const bool won = !draw && over.winnerId == myId;
+
+    // 맵 가운데에 결과 창
+    const int midX = Config::MapOriginX + Config::MapTiles * Config::TileSize / 2;
+    Gfx::DrawDarkOverlay(hdc, Config::ScreenWidth, Config::ScreenHeight);
+    RECT box = { midX - 330, 170, midX + 330, 700 };
+    Gfx::FillAlpha(hdc, box, RGB(6, 32, 74), 235);
+    Gfx::DrawRoundFrame(hdc, box, 14, won ? RGB(255, 210, 60) : RGB(120, 170, 255), 3);
+
+    // 배너: 원본 game_end 비트맵 (윗줄 LOSE, 아랫줄 WIN). 무승부는 글자로
+    if (draw) {
+        Gfx::DrawPixelText(hdc, { box.left, box.top + 34, box.right, box.top + 94 },
+            L"무승부", RGB(255, 230, 0), Gfx::Align::Center, 44, RGB(8, 36, 90), 2);
+    } else {
+        Gfx::Draw(hdc, BitmapID::GameEnd, midX - 174, box.top + 30, 348, 65, 0, won ? 65 : 0, 348, 65);
+    }
+
+    // 끝난 이유
+    const wchar_t* why = draw ? L"마지막 사람들이 동시에 탈락했어요"
+        : (over.reason == OVER_OTHERS_LEFT ? L"다른 플레이어가 모두 나갔어요"
+                                           : L"마지막까지 살아남은 사람이 이겼어요");
+    Gfx::DrawPixelText(hdc, { box.left, box.top + 110, box.right, box.top + 140 },
+        why, RGB(200, 220, 255), Gfx::Align::Center, 20);
+
+    // 참가자별 결과: 승리 / 탈락 / 나감 / 패배
+    int y = box.top + 170;
+    for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
+        const GameClient::StartPlayerView& p = start.players[i];
+        if (!p.exist) continue;
+
+        const wchar_t* status = L"패배";
+        COLORREF statusColor = RGB(220, 220, 230);
+        if (!draw && p.id == over.winnerId) { status = L"승리"; statusColor = RGB(255, 220, 60); }
+        else if (p.left)                     { status = L"나감"; statusColor = RGB(160, 160, 170); }
+        else if (GameClient::HasStageState() && !GameClient::Stage(i).alive)
+                                             { status = L"탈락"; statusColor = RGB(255, 120, 120); }
+
+        RECT row = { box.left + 60, y, box.right - 60, y + 52 };
+        if (i == me) Gfx::FillAlpha(hdc, row, RGB(40, 90, 160), 140);   // 내 줄 강조
+        Gfx::DrawRoundFrame(hdc, row, 8, RGB(70, 120, 190), 1);
+        RECT nameBox = { row.left + 18, row.top, row.right - 120, row.bottom };
+        Gfx::DrawPixelText(hdc, nameBox, p.name + (i == me ? L" (나)" : L""),
+            RGB(255, 255, 255), Gfx::Align::Left, 24);
+        RECT statusBox = { row.right - 120, row.top, row.right - 18, row.bottom };
+        Gfx::DrawPixelText(hdc, statusBox, status, statusColor, Gfx::Align::Right, 24);
+        y += 64;
+    }
 }

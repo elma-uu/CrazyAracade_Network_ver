@@ -109,4 +109,8 @@ private:
     bool        mLost = false;
     ULONGLONG   mLostAt = 0;
     std::wstring mLostReason;
+
+    // 11/24 결과 화면 (S2C_GameOver를 받으면): 내 승/패 배너, 참가자별 결과, 끝난 이유
+    void RenderOnlineResult(HDC hdc) const;
+    bool mResultSoundPlayed = false;
 };

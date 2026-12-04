@@ -152,6 +152,16 @@ public:
     static const StageView& Stage(int slot) { return sStage[slot]; }
     static bool HasStageState() { return sHasStage; }
 
+    // 11/24 게임 결과 (S2C_GameOver). 받으면 게임 화면이 입력을 멈추고 결과 화면을 띄운다
+    struct GameOverInfo {
+        bool received = false;
+        int  winnerId = -1;          // 무승부면 -1
+        int  reason = OVER_NORMAL;   // OVER_NORMAL / OVER_OTHERS_LEFT
+    };
+    static void OnGameOver(const S2C_GameOver* p);
+    static bool HasGameOver() { return sGameOver.received; }
+    static const GameOverInfo& GameOver() { return sGameOver; }
+
 private:
     static void BuildPreviewRoom(int roomId);
     static void UpdateEchoTest();
@@ -183,6 +193,8 @@ private:
 
     static StageView sStage[MAX_ROOM_PLAYER];
     static bool sHasStage;
+
+    static GameOverInfo sGameOver;
 
     static std::vector<ChatLine> sLobbyChat;
     static std::vector<ChatLine> sRoomChat;

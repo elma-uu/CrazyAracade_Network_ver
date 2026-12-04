@@ -23,6 +23,7 @@ GameClient::RoomState GameClient::sRoom;
 int GameClient::sMySlot = -1;
 bool GameClient::sInGame = false;
 GameClient::GameStartInfo GameClient::sGameStart;
+GameClient::GameOverInfo GameClient::sGameOver;
 GameClient::MoveView GameClient::sMoves[MAX_ROOM_PLAYER];
 bool GameClient::sHasMove[MAX_ROOM_PLAYER] = {};
 GameClient::StageView GameClient::sStage[MAX_ROOM_PLAYER];
@@ -113,6 +114,7 @@ void GameClient::ResetLogin()
     sJoinState = JoinState::None;
     sInGame = false;
     sGameStart = GameStartInfo{};
+    sGameOver = GameOverInfo{};
     ClearChat(ChatChannel::Room);
     ClearChat(ChatChannel::Lobby);   // 로그아웃하면 로비 채팅도 비운다
 }
@@ -264,6 +266,7 @@ void GameClient::LeaveRoom()
     sJoinState = JoinState::None;
     sInGame = false;
     sGameStart = GameStartInfo{};
+    sGameOver = GameOverInfo{};
     ClearChat(ChatChannel::Room);   // 방 채팅은 그 방에 있는 동안만
 }
 
@@ -363,6 +366,7 @@ void GameClient::OnGameStart(const S2C_GameStart* p)
     }
 
     sGameStart = GameStartInfo{};
+    sGameOver = GameOverInfo{};   // 지난 판 결과가 남지 않게
     sGameStart.map = p->mapId;
     sGameStart.mySlot = p->mySlot;
     for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
@@ -426,6 +430,18 @@ bool GameClient::TakeMove(int slot, MoveView& out)
 
 // 서버가 보낸 스테이지 상태. id로 자리를 찾아 저장 (HUD가 그린다)
 // 12/2: 바뀐 값으로 효과음 (탈락 Die, 내 사과·상자·시간 증가 Acting). 첫 상태는 시작 값이라 소리 없음
+// 11/24 게임 결과. 결과 화면은 StageScene이 그리고, 확인하면 대기방으로 돌아간다 (11/25)
+void GameClient::OnGameOver(const S2C_GameOver* p)
+{
+    if (!sInGame || sGameOver.received) return;   // 게임 중에 한 번만
+    sGameOver.received = true;
+    sGameOver.winnerId = p->winnerId;
+    sGameOver.reason = p->reason;
+    // 받는 사람의 바뀐 전적 (서버는 11/30 RecordDB 연결 뒤부터 실제 값을 보낸다)
+    sWins = p->win;
+    sLosses = p->lose;
+}
+
 void GameClient::OnStageState(const S2C_StageState* p)
 {
     if (!sInGame) return;

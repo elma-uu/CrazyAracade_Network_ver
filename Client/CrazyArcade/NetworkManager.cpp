@@ -382,6 +382,9 @@ bool NetworkManager::ProcessPacket(unsigned char* packet)
     case S2C_PLAYER_LEAVE:
         GameClient::OnPlayerLeave(reinterpret_cast<S2C_PlayerLeave*>(packet));
         break;
+    case S2C_GAME_OVER:   // 11/24 (김형민)
+        GameClient::OnGameOver(reinterpret_cast<S2C_GameOver*>(packet));
+        break;
     default: {
         char msg[64];
         sprintf_s(msg, "[net] 아직 처리하지 않는 패킷 type=%d\n", header->type);
