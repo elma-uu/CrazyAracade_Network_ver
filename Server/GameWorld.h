@@ -121,6 +121,9 @@ public:
     void ResolveExplosion(ServerBomb& bomb,
         const std::function<void(const S2C_BlockBreak&)>& blockBreak = {});
     bool InitBoard(MAP_ID id);
+    /* 수정 - 2026-12-04 */
+    // 서버가 유지하는 출발/도착 타일을 전달한다. 겹쳐 서 있던 플레이어도 탈출 가능.
+    bool CanMoveTo(int fromRow, int fromCol, int row, int col) const;
     bool IsWalkable(int row, int col) const
     {
         return row >= 0 && row < MapTiles && col >= 0 && col < MapTiles

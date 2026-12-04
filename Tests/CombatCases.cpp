@@ -60,5 +60,22 @@ int main()
         players[0].alive = players[1].alive = false;
     });
     check("SIMULTANEOUS-01", hits == 2);
+    /* 수정 - 2026-12-04 */
+    world.InitBoard(MAP_CITY);
+    owner.col = 0;
+    world.OnAttack(room, 42, request, owner);
+    check("BOMB-MOVE-01", world.CanMoveTo(0, 0, 0, 0));
+    check("BOMB-MOVE-02", world.CanMoveTo(0, 0, 0, 1));
+    check("BOMB-MOVE-03", !world.CanMoveTo(0, 1, 0, 0));
+    check("BOMB-MOVE-04", !world.PlaceBomb(request, owner));
+    BombOwner overlapping = owner; overlapping.slot = 1;
+    check("BOMB-MOVE-05", !world.PlaceBomb(request, overlapping)
+        && world.CanMoveTo(overlapping.row, overlapping.col, 0, 1));
+    check("BOMB-MOVE-06", !world.CanMoveTo(0, 0, -1, 0)
+        && !world.CanMoveTo(0, 0, 1, 1) && !world.CanMoveTo(0, 0, 0, 2));
+    world.Advance(room, 1000, [] {});
+    check("BOMB-MOVE-07", world.CanMoveTo(0, 1, 0, 0)); // 물줄기 피격은 별도 판정
+    world.InitBoard(MAP_FOREST);
+    check("BOMB-MOVE-08", !world.CanMoveTo(0, 1, 0, 2)); // 일반 상자는 통과 불가
     return failed;
 }

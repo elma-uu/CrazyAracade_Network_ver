@@ -385,3 +385,15 @@ void GameWorld::DropTrainItems(const std::function<void(const S2C_ItemSpawn&)>& 
     }
     if (packet.count > 0 && spawn) spawn(packet);
 }
+
+/* 수정 - 2026-12-04 */
+bool GameWorld::CanMoveTo(int fromRow, int fromCol, int row, int col) const
+{
+    if (fromRow < 0 || fromRow >= MapTiles || fromCol < 0 || fromCol >= MapTiles
+        || row < 0 || row >= MapTiles || col < 0 || col >= MapTiles) return false;
+    if (std::abs(row - fromRow) + std::abs(col - fromCol) > 1) return false;
+    if (board[row][col].obstacle == 0) return true;
+    // 현재 발밑에 설치된 물풍선은 그 칸 안에 머무는 동안만 허용한다.
+    // 빈 칸으로 빠져나간 뒤에는 출발 좌표가 달라져 다시 진입할 수 없다.
+    return row == fromRow && col == fromCol && board[row][col].obstacle == 9;
+}
