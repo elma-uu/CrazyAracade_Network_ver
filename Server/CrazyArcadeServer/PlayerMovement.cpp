@@ -73,6 +73,18 @@ void PlayerMovement::MakeMovePacket(int slot, S2C_Move& out) const
 void PlayerMovement::Step(const std::function<bool(int, int)>& canWalk,
                           const std::function<void(const S2C_Move&)>& onMove)
 {
+    StepFrom([&canWalk](int, int, int toRow, int toCol) { return canWalk(toRow, toCol); }, onMove);
+}
+
+void PlayerMovement::SetSpeed(int slot, float speed)
+{
+    if (slot < 0 || slot >= MAX_ROOM_PLAYER) return;
+    m_players[slot].speed = speed < 1.0f ? 1.0f : (speed > 1.5f ? 1.5f : speed);
+}
+
+void PlayerMovement::StepFrom(const std::function<bool(int, int, int, int)>& canWalk,
+                              const std::function<void(const S2C_Move&)>& onMove)
+{
     for (int i = 0; i < MAX_ROOM_PLAYER; i++) {
         ServerPlayer& p = m_players[i];
         if (p.sessionId == -1 || !p.alive) continue;
@@ -92,7 +104,7 @@ void PlayerMovement::Step(const std::function<bool(int, int)>& canWalk,
             else if (p.inputDir == IN_LEFT) nx--;
             else if (p.inputDir == IN_RIGHT) nx++;
 
-            if (!canWalk(ny, nx)) {
+            if (!canWalk(p.y, p.x, ny, nx)) {
                 // 막혔으면 방향만 바꾸고 한 번 알린다
                 if (turned) {
                     S2C_Move m;

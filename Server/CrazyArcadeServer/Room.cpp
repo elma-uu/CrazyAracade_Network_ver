@@ -231,6 +231,15 @@ bool Room::StartGame()
 
     SendGameStart();
 
+    // 11/29 게임 진행 준비: 능력치 기본값(사거리 1, 물풍선 2개, 속도 1.0), 피격 판정 상태, 시간 기준
+    for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
+        m_stats[i] = ItemOwner{};
+        m_stats[i].slot = i;
+        m_hitPlayers[i] = HitPlayer{};
+    }
+    SyncHitPlayers();
+    m_prevMs = 0;   // 첫 Update에서 시작 시각을 잡는다
+
     S2C_MapInfo map{};
     m_world.BuildMapInfo(map);
     Broadcast(&map);
@@ -281,6 +290,101 @@ void Room::EndGame(int winnerSlot, unsigned char reason)
 
     SendRoomInfo();                             // 레디가 풀린 방 정보
     g_roomManager.BroadcastRoomListToLobby();   // 로비 목록에 다시 "대기 중"으로
+}
+
+// ---------------------------------------------------------------- 11/29 게임 진행 연결 (김형민)
+
+void Room::Update(long long nowMs)
+{
+    if (m_state != RS_PLAYING) return;
+    if (m_prevMs == 0) {           // 시작 직후 첫 호출: 기준 시각만 잡는다
+        m_prevMs = nowMs;
+        return;
+    }
+    long long elapsed = nowMs - m_prevMs;
+    m_prevMs = nowMs;
+    if (elapsed <= 0) return;
+    if (elapsed > 250) elapsed = 250;   // 서버가 잠깐 멈췄다 돌아와도 한 번에 너무 많이 진행하지 않게
+
+    SyncHitPlayers();
+    m_world.Advance(*this, static_cast<std::uint64_t>(elapsed),
+        [this] {   // 12ms마다: 이동 → 피격 판정용 위치 갱신 → 도착한 칸의 아이템
+            StepMovement([this](int fromRow, int fromCol, int row, int col) {
+                return m_world.CanMoveTo(fromRow, fromCol, row, col);
+            });
+            SyncHitPlayers();
+            PickUpItems();
+        },
+        m_hitPlayers,
+        [this](const S2C_Hit& hit) { ApplyHit(hit); });   // 물풍선·기차 피격 → 스테이지 규칙
+
+    StepStageTimer(static_cast<int>(elapsed));   // 도시: 시간 감소 (다른 맵은 아무 일도 없음)
+}
+
+void Room::SyncHitPlayers()
+{
+    for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
+        HitPlayer& h = m_hitPlayers[i];
+        const ServerPlayer& sp = m_move.Get(i);
+        if (m_members[i] == -1 || sp.sessionId == -1) {   // 빈 자리 / 게임 중에 나감
+            h.id = -1;
+            h.alive = false;
+            continue;
+        }
+        h.id = sp.sessionId;
+        // 판정 칸은 지금 보이는 위치(보간 좌표)에서 가장 가까운 칸 (무적 틱은 GameWorld가 관리)
+        h.row = static_cast<int>(sp.py + 0.5f);
+        h.col = static_cast<int>(sp.px + 0.5f);
+        h.alive = sp.alive && m_stage.IsAlive(i);
+    }
+}
+
+void Room::PickUpItems()
+{
+    for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
+        if (m_hitPlayers[i].id < 0 || !m_hitPlayers[i].alive) continue;
+        const ServerPlayer& sp = m_move.Get(i);
+        ItemOwner& o = m_stats[i];
+        o.slot  = i;
+        o.row   = sp.y;    // 도착한 칸
+        o.col   = sp.x;
+        o.alive = true;
+        o.apples = m_stage.Get(i).apple;
+        const int timeBefore = o.timeLeftMs = m_stage.Get(i).timeLeftMs;
+
+        if (!m_world.PickUpItem(*this, m_hitPlayers[i].id, o))   // 성공하면 S2C_ItemGet 방 전체
+            continue;
+        m_move.SetSpeed(i, o.speed);                              // 롤러
+        if (o.timeLeftMs > timeBefore) {                          // 도시 시계: 시간은 StageState 한 곳에서
+            m_stage.AddTime(i, o.timeLeftMs - timeBefore);
+            ApplyStageChange();
+        }
+    }
+}
+
+void Room::ApplyHit(const S2C_Hit& hit)
+{
+    const int victim = FindSlot(hit.victimId);
+    if (victim == -1) return;
+    if (hit.cause == HIT_TRAIN) {
+        OnPlayerTrainHit(victim);                     // 기차는 attackerId가 -1
+    } else {
+        OnPlayerHit(victim, FindSlot(hit.attackerId)); // 때린 사람이 이미 나갔으면 -1
+    }
+}
+
+bool Room::PlaceBomb(int slot, const C2S_Attack& request)
+{
+    if (m_state != RS_PLAYING || slot < 0 || slot >= MAX_ROOM_PLAYER || m_members[slot] == -1)
+        return false;
+    SyncHitPlayers();
+    BombOwner o = m_stats[slot];                      // 사거리·물풍선 개수
+    o.slot   = slot;
+    o.row    = m_hitPlayers[slot].row;                 // 지금 서 있는 칸 (보이는 위치 기준)
+    o.col    = m_hitPlayers[slot].col;
+    o.alive  = m_hitPlayers[slot].alive;
+    o.apples = m_stage.Get(slot).apple;               // 숲: 들고 있는 사과만큼 개수가 줄어든다
+    return m_world.OnAttack(*this, m_members[slot], request, o);
 }
 
 int Room::CheckWinner() const
@@ -370,11 +474,11 @@ void Room::SendGameStart()
     SendStageState();
 }
 
-void Room::StepMovement(const std::function<bool(int, int)>& canWalk)
+void Room::StepMovement(const std::function<bool(int, int, int, int)>& canWalk)
 {
     if (m_state != RS_PLAYING) return;
     // 출발할 때마다 S2C_Move
-    m_move.Step(canWalk, [this](const S2C_Move& m) { Broadcast(&m); });
+    m_move.StepFrom(canWalk, [this](const S2C_Move& m) { Broadcast(&m); });
 
     // 사과상자 옆이면 사과를 넣는다
     for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
@@ -538,6 +642,12 @@ bool RoomManager::CheckConsistency() const
 void RoomManager::BroadcastRoomListToLobby()
 {
     m_roomListDirty = true;
+}
+
+void RoomManager::Update(long long nowMs)
+{
+    for (Room& r : m_rooms)
+        r.Update(nowMs);   // 게임 중이 아니면 Room::Update가 바로 돌아간다
 }
 
 void RoomManager::CheckGameOvers()

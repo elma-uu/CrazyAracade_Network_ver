@@ -12,6 +12,7 @@
 python test_basic_flow.py
 python test_1126_leave_winner.py
 python test_1127_two_rooms.py
+python test_1129_full_game.py
 ```
 
 다른 exe로 시험하려면 환경 변수 `CA_SERVER_EXE`에 경로를 넣는다.
@@ -26,8 +27,9 @@ python test_1127_two_rooms.py
 | `test_1126_leave_winner.py` | 게임 중에 나가면 탈락, 마지막 생존자 승리(`OVER_OTHERS_LEFT`), 방장 이탈, 전원 이탈 |
 | `test_1127_two_rooms.py` | 4인 방 2개 동시 진행: 방끼리 패킷이 섞이지 않는지, 끝난 뒤 두 번째 판 |
 | `test_1128_records_load.py` | 서버가 시작할 때 exe 폴더의 `records.txt`를 읽는지 (테스트 동안만 파일을 바꾸고 되돌린다) |
+| `test_1129_full_game.py` | 메인 루프 3단계(게임 진행): 숲(이동·막힘, 물풍선 피하기, 자기 물풍선에 탈락 → 승리, 두 번째 판), 얼음(하트 3개 → 탈락), 도시(30초 시간 만료 → 무승부, 기차·아이템). 세 방 동시 진행, 약 35초 |
 | `test_1128_recorddb.cpp` | `RecordDB` 단위 테스트 (C++): 없는 파일, 저장·다시 읽기, 틀린 줄, 65535 상한, 저장 실패 시 원본 유지 |
 | `net.py` | 공용 도우미 (서버 실행, 패킷 만들기·받기, 로그인·입장·시작) |
 | `run_cpp_test.bat` | C++ 단위 테스트 빌드·실행 (`run_cpp_test.bat test_1128_recorddb`) |
 
-규칙에 따른 탈락(물풍선·기차·시간)으로 끝나는 판은 메인 루프 3단계(게임 진행)가 연결된 뒤에 추가한다.
+도시에서 기차가 떨어뜨린 시계가 마침 서 있는 칸에 떨어지면(드묾) 무승부 대신 시계를 먹은 사람이 이기는지 확인한다.

@@ -71,6 +71,7 @@ private:
     void OnReady(const C2S_Ready* p);             // 레디 토글
     void OnStartGame(const C2S_StartGame* p);     // 방장만
     void OnInput(const C2S_Input* p);             // 게임 중 방향키
+    void OnAttack(const C2S_Attack* p);           // 게임 중 물풍선 설치 (11/29 연결)
 
     int           m_id = -1;
     SOCKET        m_socket = INVALID_SOCKET;

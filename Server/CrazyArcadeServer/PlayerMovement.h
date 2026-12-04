@@ -30,6 +30,14 @@ public:
     void Step(const std::function<bool(int, int)>& canWalk,
               const std::function<void(const S2C_Move&)>& onMove);
 
+    // 11/29 (김형민): Step과 같고, canWalk가 출발 칸도 받는다 (fromRow, fromCol, toRow, toCol).
+    // GameWorld::CanMoveTo가 "지금 서 있는 물풍선 칸에서는 빠져나갈 수 있다"를 판단하려면 출발 칸이 필요하다
+    void StepFrom(const std::function<bool(int, int, int, int)>& canWalk,
+                  const std::function<void(const S2C_Move&)>& onMove);
+
+    // 11/29 (김형민): 롤러 아이템으로 바뀐 속도 (1.0~1.5)
+    void SetSpeed(int slot, float speed);
+
     const ServerPlayer& Get(int slot) const { return m_players[slot]; }
 
 private:

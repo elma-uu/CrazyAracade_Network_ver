@@ -3,6 +3,7 @@
 #include "Session.h"
 #include <WS2tcpip.h>
 #include <atomic>
+#include <chrono>
 #include <iostream>
 #include <string>
 
@@ -10,6 +11,13 @@
 std::array<SESSION, MAX_USER> g_sessions;
 
 namespace {
+    // 게임 진행용 시각 (ms). 시스템 시계가 바뀌어도 거꾸로 가지 않는 steady_clock
+    long long NowMs()
+    {
+        using namespace std::chrono;
+        return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+    }
+
     // Ctrl+C / 창 닫기에서 false로 바꿔 메인 루프를 끝낸다 (콘솔 핸들러는 다른 스레드에서 불림)
     std::atomic<bool> g_running{ true };
 
@@ -104,7 +112,8 @@ void Server::Run()
             if (s.InUse() && !s.DoRecv())
                 Disconnect(s.GetId());
 
-        // 3. 게임 중인 방 갱신          (3단계)
+        // 3. 게임 중인 방 갱신: 흐른 시간만큼 이동 12ms, 물풍선 50ms 고정 스텝 (11/29)
+        g_roomManager.Update(NowMs());
 
         // 이번 루프에 탈락(규칙·나감)이 있었던 방은 승자 판정 → 정해졌으면 S2C_GameOver (11/26)
         g_roomManager.CheckGameOvers();

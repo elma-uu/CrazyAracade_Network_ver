@@ -53,8 +53,19 @@ public:
     void SendGameStart();
 
     // 게임 중 12ms마다 부른다
-    void StepMovement(const std::function<bool(int, int)>& canWalk);
+    // canWalk(출발 행, 출발 열, 도착 행, 도착 열) — 11/29부터 출발 칸도 받는다 (GameWorld::CanMoveTo)
+    void StepMovement(const std::function<bool(int, int, int, int)>& canWalk);
     PlayerMovement& Movement() { return m_move; }
+
+    // ---- 11/29 게임 진행 연결 (메인 루프 3단계, 김형민) ----
+    // 지난 호출 뒤 흐른 시간만큼 게임을 진행한다 (게임 중인 방만):
+    //   GameWorld::Advance가 12ms마다 이동·아이템·기차, 50ms마다 물풍선·피격을 돌리고,
+    //   피격은 스테이지 규칙(OnPlayerHit / OnPlayerTrainHit)으로, 도시는 시간도 줄인다.
+    //   탈락이 생기면 RequestGameOverCheck → 이번 루프 끝에 승자 판정 (RoomManager::CheckGameOvers)
+    void Update(long long nowMs);
+
+    // C2S_Attack: 그 자리 플레이어의 지금 칸·사거리·개수로 물풍선 설치 (성공하면 S2C_Attack 방 전체)
+    bool PlaceBomb(int slot, const C2S_Attack& request);
 
     // 사과나무가 터지면 Stage().AddApples를 부르면 된다
     StageState& Stage() { return m_stage; }
@@ -126,6 +137,14 @@ private:
     bool           m_gameOverCheck = false;       // 승자 판정 요청 (11/26)
     PlayerMovement m_move;   // 게임 중 위치
     StageState     m_stage;  // 스테이지 상태
+
+    // 11/29 게임 진행 연결
+    HitPlayer m_hitPlayers[MAX_ROOM_PLAYER];   // GameWorld 피격·기차 판정용 (칸·생존·무적 틱)
+    ItemOwner m_stats[MAX_ROOM_PLAYER];        // 자리별 능력치 (사거리·물풍선 개수·속도)
+    long long m_prevMs = 0;                    // 지난 Update 시각 (0 = 아직 없음)
+    void SyncHitPlayers();                     // 이동 상태 → m_hitPlayers
+    void PickUpItems();                        // 도착한 칸의 아이템 먹기
+    void ApplyHit(const S2C_Hit& hit);         // 피격 → 스테이지 규칙
 };
 
 // 방 1~8번 고정, 항상 로비에 표시
@@ -158,6 +177,9 @@ public:
 
     // 11/26 승자 판정 요청이 있는 방을 판정한다. Server::Run이 루프마다 호출
     void CheckGameOvers();
+
+    // 11/29 게임 중인 방을 진행한다 (Room::Update). Server::Run 3단계에서 루프마다 호출
+    void Update(long long nowMs);
 
     // 방 기록(자리의 세션 ID)과 세션 기록(방 번호·자리·상태)이 서로 맞는지 검사.
     // 어긋난 곳마다 "[check] ..." 로그를 남기고 false. Debug 빌드에서 패킷 처리·접속 종료 직후마다

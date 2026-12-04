@@ -221,6 +221,9 @@ bool SESSION::ProcessPacket(unsigned char* packet)
     case C2S_INPUT:
         OnInput(reinterpret_cast<C2S_Input*>(packet));
         break;
+    case C2S_ATTACK:
+        OnAttack(reinterpret_cast<C2S_Attack*>(packet));
+        break;
     default:
         // 아직 처리하지 않는 패킷 → 로그만 남기고 무시
         std::cout << "[" << m_id << "] unhandled packet type=" << static_cast<int>(header->type)
@@ -483,6 +486,14 @@ void SESSION::OnInput(const C2S_Input* p)
         return;
     }
     g_roomManager.Get(m_roomId).Movement().SetInput(m_slot, p->dir);
+}
+
+// 11/29 (김형민): 물풍선 설치. 위치·사거리·개수는 서버가 알고 있는 값으로 (계획서 4.3 OnAttack)
+// 성공하면 GameWorld::OnAttack이 S2C_Attack을 방 전체에 보낸다. 안 되면 (개수 초과·같은 칸 등) 무시
+void SESSION::OnAttack(const C2S_Attack* p)
+{
+    if (m_state != ST_INGAME) return;   // IsAllowed가 이미 막지만 한 번 더
+    g_roomManager.Get(m_roomId).PlaceBomb(m_slot, *p);
 }
 
 void SESSION::SendRoomEnterResult(bool success, int roomId, int slot, unsigned char failReason)
