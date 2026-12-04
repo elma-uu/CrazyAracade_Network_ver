@@ -1,4 +1,5 @@
 #include "Server.h"
+#include "RecordDB.h"
 #include <cstdlib>
 #include <ctime>
 #include <iostream>
@@ -28,6 +29,9 @@ int main(int argc, char* argv[])
         server.Shutdown();
         return 1;
     }
+
+    // 전적 파일 읽기 (서버 exe 폴더의 records.txt, 없으면 빈 전적으로 시작) — 11/28
+    g_recordDB.Load();
 
     server.Run();
     server.Shutdown();
