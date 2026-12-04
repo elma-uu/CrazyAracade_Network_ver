@@ -113,4 +113,6 @@ private:
     // 11/24 결과 화면 (S2C_GameOver를 받으면): 내 승/패 배너, 참가자별 결과, 끝난 이유
     void RenderOnlineResult(HDC hdc) const;
     bool mResultSoundPlayed = false;
+    // 11/25 결과 화면이 뜬 시각: 처음 1초는 입력을 받지 않고, 10초 뒤에는 자동으로 대기방으로
+    ULONGLONG mResultShownAt = 0;
 };

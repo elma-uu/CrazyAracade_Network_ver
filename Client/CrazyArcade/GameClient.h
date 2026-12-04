@@ -161,6 +161,9 @@ public:
     static void OnGameOver(const S2C_GameOver* p);
     static bool HasGameOver() { return sGameOver.received; }
     static const GameOverInfo& GameOver() { return sGameOver; }
+    // 11/25 결과 화면을 닫고 대기방으로 돌아갈 때: 이번 판 정보를 지운다.
+    // 방 정보(레디 해제 포함)는 서버가 게임 끝에 보낸 S2C_RoomInfo가 이미 반영돼 있다
+    static void FinishGame();
 
 private:
     static void BuildPreviewRoom(int roomId);

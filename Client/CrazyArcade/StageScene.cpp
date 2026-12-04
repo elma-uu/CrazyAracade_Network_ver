@@ -85,12 +85,25 @@ void StageScene::Update(float deltaTime)
         if (GameClient::HasGameOver()) {
             if (!mResultSoundPlayed) {
                 mResultSoundPlayed = true;
+                mResultShownAt = GetTickCount64();
                 const auto& start = GameClient::GameStart();
                 const int me = start.mySlot;
                 const bool won = me >= 0 && GameClient::GameOver().winnerId >= 0
                               && GameClient::GameOver().winnerId == start.players[me].id;
                 Audio::StopMusic();
                 Audio::PlayEffect(won ? "Win.wav" : "Lose.wav");
+            }
+
+            // 11/25 결과 → 대기방: Enter·클릭 또는 10초 뒤 자동
+            // (게임이 끝나는 순간 누른 키로 결과가 바로 닫히지 않게 처음 1초는 입력을 받지 않는다)
+            constexpr ULONGLONG kInputDelayMs = 1000, kAutoBackMs = 10000;
+            const ULONGLONG shown = GetTickCount64() - mResultShownAt;
+            const bool pressed = shown >= kInputDelayMs
+                && (Input::GetKeyDown(VK_RETURN) || Input::GetKeyDown(VK_LBUTTON));
+            if (pressed || shown >= kAutoBackMs) {
+                Audio::PlayMusic("Menu.wav");     // 대기방 음악 (게임 시작 때 멈춘 것)
+                GameClient::FinishGame();         // 이번 판 정보 정리, 방·레디는 서버가 보낸 그대로
+                SceneManager::ChangeScene(SceneType::Room);
             }
             return;
         }
@@ -624,4 +637,12 @@ void StageScene::RenderOnlineResult(HDC hdc) const
         Gfx::DrawPixelText(hdc, statusBox, status, statusColor, Gfx::Align::Right, 24);
         y += 64;
     }
+
+    // 11/25 돌아가기 안내 (Update에서 처리)
+    const ULONGLONG shown = GetTickCount64() - mResultShownAt;
+    const int remain = shown >= 10000 ? 0 : static_cast<int>((10000 - shown + 999) / 1000);
+    Gfx::DrawPixelText(hdc, { box.left, box.bottom - 70, box.right, box.bottom - 42 },
+        L"Enter 또는 클릭: 대기방으로", RGB(255, 255, 255), Gfx::Align::Center, 20);
+    Gfx::DrawPixelText(hdc, { box.left, box.bottom - 40, box.right, box.bottom - 16 },
+        std::to_wstring(remain) + L"초 뒤 자동으로 돌아갑니다", RGB(150, 180, 220), Gfx::Align::Center, 16);
 }

@@ -344,7 +344,8 @@ void GameClient::OnPlayerLeave(const S2C_PlayerLeave* p)
 {
     if (sJoinState != JoinState::Joined) return;
     // 12/4: 게임 중이면 카드에 "나감" (탈락과 구분)
-    if (sInGame) {
+    // 11/25: 게임이 끝나 결과 화면을 보는 중에 나간 사람은 대기방에서 나간 것이므로 제외
+    if (sInGame && !sGameOver.received) {
         for (StartPlayerView& v : sGameStart.players) {
             if (!v.exist || v.id != p->id || v.left) continue;
             v.left = true;
@@ -440,6 +441,18 @@ void GameClient::OnGameOver(const S2C_GameOver* p)
     // 받는 사람의 바뀐 전적 (서버는 11/30 RecordDB 연결 뒤부터 실제 값을 보낸다)
     sWins = p->win;
     sLosses = p->lose;
+}
+
+void GameClient::FinishGame()
+{
+    sInGame = false;   // RoomScene이 다시 게임 화면으로 보내지 않도록 먼저
+    sGameStart = GameStartInfo{};
+    sGameOver = GameOverInfo{};
+    for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
+        sHasMove[i] = false;
+        sStage[i] = StageView();
+    }
+    sHasStage = false;
 }
 
 void GameClient::OnStageState(const S2C_StageState* p)
