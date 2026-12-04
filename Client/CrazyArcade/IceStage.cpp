@@ -1,7 +1,10 @@
 ﻿#include "IceStage.h"
 #include "Gfx.h"
+#include "GameClient.h"
 
 namespace {
+    constexpr int kOnlineHearts = 3;
+
     // 2 = 부서지지 않는 얼음 (3x3 얼음 덩어리 두 개는 고정 위치에 따로 그림)
     const TileMap::Layout kLayout = {
         {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
@@ -85,6 +88,48 @@ void IceStage::RenderMap(HDC hdc)
             else
                 Gfx::Draw(hdc, BitmapID::IceBlock2, left, c.y - 35, 40, 60, 0, 0, 42, 48);
         }
+    }
+}
+
+void IceStage::RenderOnlineHud(HDC hdc)
+{
+    const GameClient::GameStartInfo& start = GameClient::GameStart();
+
+    DrawOnlineStageInfo(hdc, L"얼음", L"하트 지키기", {
+        L"하트 3개로 시작",
+        L"맞을 때마다 하트 -1",
+        L"내 물풍선도 똑같이 -1",
+        L"하트를 다 잃으면 탈락" });
+
+    for (int i = 0; i < MaxPlayers; i++) {
+        if (!start.players[i].exist) continue;
+
+        RECT body = DrawOnlineCard(hdc, i);
+        const GameClient::StageView& s = GameClient::Stage(i);
+
+        // 서버 상태를 받기 전에는 꽉 찬 하트로 보여 준다
+        int hearts = kOnlineHearts;
+        if (GameClient::HasStageState()) hearts = s.heart;
+
+        const int size = 60, gap = 14;
+        int left = body.left + (body.right - body.left - (size * kOnlineHearts + gap * (kOnlineHearts - 1))) / 2;
+        int top = body.top + 10;
+        for (int h = 0; h < kOnlineHearts; h++) {
+            int x = left + h * (size + gap);
+            Gfx::Draw(hdc, BitmapID::Heart, x, top, size, 48, 0, 0, 80, 64);
+            // 잃은 하트는 카드 색으로 덮어 흐리게
+            if (h >= hearts) {
+                RECT lost = { x, top, x + size, top + 48 };
+                Gfx::FillAlpha(hdc, lost, RGB(6, 32, 74), 190);
+            }
+        }
+
+        RECT text = { body.left + 18, top + 58, body.right - 18, top + 86 };
+        Gfx::DrawPixelText(hdc, text, L"하트", RGB(255, 255, 255), Gfx::Align::Left, 24);
+        Gfx::DrawPixelText(hdc, text, std::to_wstring(hearts) + L" / " + std::to_wstring(kOnlineHearts),
+            RGB(255, 230, 0), Gfx::Align::Right, 24);
+
+        DrawOnlineCardOut(hdc, i);
     }
 }
 

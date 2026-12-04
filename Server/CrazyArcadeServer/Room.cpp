@@ -338,6 +338,44 @@ void Room::StepMovement(const std::function<bool(int, int)>& canWalk)
         SendStageState();
 }
 
+void Room::OnPlayerHit(int victimSlot, int attackerSlot)
+{
+    if (m_state != RS_PLAYING) return;
+    if (victimSlot < 0 || victimSlot >= MAX_ROOM_PLAYER) return;
+
+    m_stage.OnHit(victimSlot, attackerSlot);
+    ApplyStageChange();
+}
+
+void Room::OnPlayerTrainHit(int victimSlot)
+{
+    if (m_state != RS_PLAYING) return;
+    if (victimSlot < 0 || victimSlot >= MAX_ROOM_PLAYER) return;
+
+    m_stage.OnTrainHit(victimSlot);
+    ApplyStageChange();
+}
+
+void Room::StepStageTimer(int elapsedMs)
+{
+    if (m_state != RS_PLAYING) return;
+
+    m_stage.StepTimer(elapsedMs);
+    ApplyStageChange();
+}
+
+void Room::ApplyStageChange()
+{
+    if (!m_stage.IsChanged()) return;
+
+    // 탈락한 사람은 서버 이동도 멈춘다
+    for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
+        if (m_stage.Get(i).sessionId == -1) continue;
+        if (!m_stage.IsAlive(i)) m_move.Eliminate(i);
+    }
+    SendStageState();
+}
+
 void Room::SendStageState()
 {
     S2C_StageState s;

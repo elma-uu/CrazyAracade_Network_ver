@@ -1,5 +1,6 @@
 ﻿#include "ForestStage.h"
 #include "Gfx.h"
+#include "GameClient.h"
 
 namespace {
     // 숲 전용 장애물 코드
@@ -121,6 +122,44 @@ void ForestStage::RenderMap(HDC hdc)
             else if (tile.obstacle == kBasket)
                 Gfx::Draw(hdc, BitmapID::ForestAppleBox, c.x - 30, c.y - 50, 60, 70, 0, 0, 64, 64);
         }
+    }
+}
+
+// 온라인 숲 HUD: 자리마다 들고 있는 사과, 사과상자
+// 카드는 시작 모서리 쪽에 (StageScene::OnlineCardRect)
+void ForestStage::RenderOnlineHud(HDC hdc)
+{
+    const GameClient::GameStartInfo& start = GameClient::GameStart();
+
+    DrawOnlineStageInfo(hdc, L"숲", L"사과 쟁탈전", {
+        L"사과나무를 터뜨려 줍기",
+        L"내 상자 옆에서 저장",
+        L"맞으면 든 사과를 뺏김",
+        L"사과 없이 맞으면 상자 -1",
+        L"상자가 비었는데 맞으면 탈락" });
+
+    for (int i = 0; i < MaxPlayers; i++) {
+        if (!start.players[i].exist) continue;
+
+        RECT body = DrawOnlineCard(hdc, i);
+        const GameClient::StageView& s = GameClient::Stage(i);
+
+        // 두 줄: 사과 / 사과상자
+        int rowH = (body.bottom - body.top) / 2;
+        for (int row = 0; row < 2; row++) {
+            int top = body.top + row * rowH;
+            if (row == 0)
+                Gfx::Draw(hdc, BitmapID::ForestApple, body.left + 16, top + (rowH - 36) / 2, 36, 36, 0, 0, 40, 40);
+            else
+                Gfx::Draw(hdc, BitmapID::ForestAppleBox, body.left + 16, top + (rowH - 36) / 2, 36, 36, 0, 0, 64, 64);
+
+            RECT text = { body.left + 64, top, body.right - 18, top + rowH };
+            Gfx::DrawPixelText(hdc, text, row == 0 ? L"사과" : L"사과상자", RGB(255, 255, 255), Gfx::Align::Left, 24);
+            int count = (row == 0) ? s.apple : s.appleBox;
+            Gfx::DrawPixelText(hdc, text, std::to_wstring(count), RGB(255, 230, 0), Gfx::Align::Right, 24);
+        }
+
+        DrawOnlineCardOut(hdc, i);
     }
 }
 

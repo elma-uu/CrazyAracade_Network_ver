@@ -3,6 +3,8 @@
 #include "NetworkManager.h"
 #include "Input.h"
 #include "Gfx.h"
+#include "AudioManager.h"
+#include "StageSound.h"
 #include <cstdio>
 
 std::wstring GameClient::sMyName;
@@ -23,6 +25,8 @@ bool GameClient::sInGame = false;
 GameClient::GameStartInfo GameClient::sGameStart;
 GameClient::MoveView GameClient::sMoves[MAX_ROOM_PLAYER];
 bool GameClient::sHasMove[MAX_ROOM_PLAYER] = {};
+GameClient::StageView GameClient::sStage[MAX_ROOM_PLAYER];
+bool GameClient::sHasStage = false;
 std::vector<GameClient::ChatLine> GameClient::sLobbyChat;
 std::vector<GameClient::ChatLine> GameClient::sRoomChat;
 std::wstring GameClient::sNotice;
@@ -56,6 +60,9 @@ void GameClient::Update()
     // 서버 패킷을 먼저 처리한다
     NetworkManager::Poll();
     if (NetworkManager::ConsumeConnectionLost()) {
+        // 12/4: 게임 중이면 게임 화면이 끊김 안내를 띄우고, 확인하면 StageScene이 ResetLogin
+        // (여기서 바로 지우면 안내 뒤의 카드·닉네임이 먼저 사라진다)
+        if (sInGame) return;
         ResetLogin();
         ShowNotice(L"연결 끊김: " + NetworkManager::LastError());
     }
@@ -333,6 +340,14 @@ void GameClient::OnRoomInfo(const S2C_RoomInfo* p)
 void GameClient::OnPlayerLeave(const S2C_PlayerLeave* p)
 {
     if (sJoinState != JoinState::Joined) return;
+    // 12/4: 게임 중이면 카드에 "나감" (탈락과 구분)
+    if (sInGame) {
+        for (StartPlayerView& v : sGameStart.players) {
+            if (!v.exist || v.id != p->id || v.left) continue;
+            v.left = true;
+            ShowNotice(v.name + L" 님이 게임에서 나갔어요");
+        }
+    }
     for (RoomPlayerView& v : sRoom.players)
         if (v.exist && v.id == p->id) v = RoomPlayerView{};
     sRoom.hostSlot = p->newHostSlot;
@@ -364,7 +379,11 @@ void GameClient::OnGameStart(const S2C_GameStart* p)
     }
     sMySlot = p->mySlot;
     sInGame = true;
-    for (int i = 0; i < MAX_ROOM_PLAYER; ++i) sHasMove[i] = false;   // 지난 판 이동이 남지 않게
+    for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
+        sHasMove[i] = false;   // 지난 판 이동이 남지 않게
+        sStage[i] = StageView();
+    }
+    sHasStage = false;
 
     // 바로 뒤에 오는 S2C_MapInfo를 받을 수 있게 지금 스테이지 전환을 예약한다.
     // (RoomScene도 다음 프레임에 같은 전환을 부르지만, ChangeScene이 같은 씬 예약은 무시하므로
@@ -403,6 +422,46 @@ bool GameClient::TakeMove(int slot, MoveView& out)
     out = sMoves[slot];
     sHasMove[slot] = false;
     return true;
+}
+
+// 서버가 보낸 스테이지 상태. id로 자리를 찾아 저장 (HUD가 그린다)
+// 12/2: 바뀐 값으로 효과음 (탈락 Die, 내 사과·상자·시간 증가 Acting). 첫 상태는 시작 값이라 소리 없음
+void GameClient::OnStageState(const S2C_StageState* p)
+{
+    if (!sInGame) return;
+
+    StageSound::Effect effect = StageSound::Effect::None;
+    auto snapshot = [](const StageView& v) {
+        StageSound::Snapshot s;
+        s.apple = v.apple; s.appleBox = v.appleBox; s.heart = v.heart;
+        s.timeLeft = v.timeLeft; s.alive = v.alive;
+        return s;
+    };
+
+    for (int k = 0; k < MAX_ROOM_PLAYER; ++k) {
+        const STAGE_PLAYER& s = p->players[k];
+        if (s.id < 0) continue;
+
+        int slot = -1;
+        for (int i = 0; i < MAX_ROOM_PLAYER; ++i)
+            if (sGameStart.players[i].exist && sGameStart.players[i].id == s.id) slot = i;
+        if (slot == -1) continue;
+
+        StageView& v = sStage[slot];
+        StageSound::Snapshot before = snapshot(v);
+        v.apple = s.apple;
+        v.appleBox = s.appleBox;
+        v.heart = s.heart;
+        v.timeLeft = s.timeLeft;
+        v.alive = s.alive;
+
+        if (sHasStage)
+            effect = StageSound::Merge(effect, StageSound::Pick(before, snapshot(v), slot == sGameStart.mySlot));
+    }
+    sHasStage = true;
+
+    if (const char* file = StageSound::FileOf(effect))
+        Audio::PlayEffect(file);
 }
 
 void GameClient::OnEcho(const S2C_Echo* p)

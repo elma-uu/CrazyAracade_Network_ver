@@ -1,6 +1,7 @@
 ﻿#include "CityStage.h"
 #include "AudioManager.h"
 #include "Gfx.h"
+#include "GameClient.h"
 
 namespace {
     // 도시 전용 장애물 코드
@@ -172,5 +173,52 @@ void CityStage::RenderHud(HDC hdc)
     for (int i = 0; i < PlayerCount; ++i) {
         Gfx::Draw(hdc, BitmapID::CityClock, iconX[i], 250, 40, 46, 0, 0, 40, 46);
         Gfx::DrawOutlinedText(hdc, iconX[i] + 55, 250, std::to_wstring(mTimeLeft[i]));
+    }
+}
+
+// 12/1 온라인 도시 HUD: 자리마다 남은 시간 (서버가 1초마다 S2C_StageState로 보내 준다)
+// 시계 아이콘 + 초, 아래에 30초 기준 막대. 10초 이하면 빨갛게
+void CityStage::RenderOnlineHud(HDC hdc)
+{
+    constexpr int kStartSeconds = 30;   // 서버 도시 시작 시간
+    const GameClient::GameStartInfo& start = GameClient::GameStart();
+
+    DrawOnlineStageInfo(hdc, L"도시", L"시간 버티기", {
+        L"각자 30초로 시작",
+        L"물풍선에 맞으면 -2초",
+        L"기차에 치이면 -5초",
+        L"시계 아이템은 +5초",
+        L"0초가 되면 탈락" });
+
+    for (int i = 0; i < MaxPlayers; i++) {
+        if (!start.players[i].exist) continue;
+
+        RECT body = DrawOnlineCard(hdc, i);
+        const GameClient::StageView& s = GameClient::Stage(i);
+
+        // 서버 상태를 받기 전에는 시작 시간으로
+        int seconds = GameClient::HasStageState() ? s.timeLeft : kStartSeconds;
+        if (seconds < 0) seconds = 0;
+        const bool danger = seconds <= 10;
+        const COLORREF color = danger ? RGB(255, 110, 110) : RGB(255, 230, 0);
+
+        // 시계 아이콘과 남은 초
+        int top = body.top + 8;
+        Gfx::Draw(hdc, BitmapID::CityClock, body.left + 18, top, 40, 46, 0, 0, 40, 46);
+        RECT text = { body.left + 70, top, body.right - 18, top + 46 };
+        Gfx::DrawPixelText(hdc, text, L"남은 시간", RGB(255, 255, 255), Gfx::Align::Left, 20);
+        Gfx::DrawPixelText(hdc, text, std::to_wstring(seconds) + L"초", color, Gfx::Align::Right, 32);
+
+        // 남은 시간 막대 (시계로 30초를 넘으면 꽉 찬 채로)
+        RECT bar = { body.left + 18, top + 60, body.right - 18, top + 78 };
+        Gfx::FillAlpha(hdc, bar, RGB(0, 0, 0), 120);
+        int filled = (bar.right - bar.left) * (seconds > kStartSeconds ? kStartSeconds : seconds) / kStartSeconds;
+        if (filled > 0) {
+            RECT fill = { bar.left, bar.top, bar.left + filled, bar.bottom };
+            Gfx::FillAlpha(hdc, fill, danger ? RGB(230, 60, 60) : RGB(80, 200, 255), 220);
+        }
+        Gfx::DrawRoundFrame(hdc, bar, 4, RGB(90, 170, 240), 1);
+
+        DrawOnlineCardOut(hdc, i);
     }
 }
