@@ -106,6 +106,9 @@ void Server::Run()
 
         // 3. 게임 중인 방 갱신          (3단계)
 
+        // 이번 루프에 탈락(규칙·나감)이 있었던 방은 승자 판정 → 정해졌으면 S2C_GameOver (11/26)
+        g_roomManager.CheckGameOvers();
+
         // 이번 루프에 방 목록이 바뀌었으면 로비 전원에게 한 번만 S2C_RoomList (11/21)
         g_roomManager.FlushRoomList();
 

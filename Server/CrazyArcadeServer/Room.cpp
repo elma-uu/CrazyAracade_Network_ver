@@ -53,6 +53,14 @@ void Room::Leave(int sessionId)
     if (slot == -1)
         return;
 
+    // 11/26 게임 중에 나가면 탈락: 서버 이동을 멈추고, 이번 루프 끝에 승자 판정
+    const bool inGame = (m_state == RS_PLAYING);
+    if (inGame) {
+        m_move.Eliminate(slot);
+        RequestGameOverCheck();
+        std::cout << "[room " << m_id << "] id " << sessionId << " left during the game" << std::endl;
+    }
+
     m_members[slot] = -1;
     m_ready[slot]   = false;
 
@@ -217,6 +225,9 @@ bool Room::StartGame()
         return false;
     }
     m_state = RS_PLAYING;
+    for (int i = 0; i < MAX_ROOM_PLAYER; ++i)
+        m_inGame[i] = (m_members[i] != -1);   // 이번 판 참가자 (11/26)
+    m_gameOverCheck = false;
 
     SendGameStart();
 
@@ -270,6 +281,43 @@ void Room::EndGame(int winnerSlot, unsigned char reason)
 
     SendRoomInfo();                             // 레디가 풀린 방 정보
     g_roomManager.BroadcastRoomListToLobby();   // 로비 목록에 다시 "대기 중"으로
+}
+
+int Room::CheckWinner() const
+{
+    int alive = 0, last = -1;
+    for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
+        if (m_members[i] == -1) continue;     // 게임 중에 나감
+        if (!m_stage.IsAlive(i)) continue;    // 스테이지 규칙으로 탈락
+        ++alive;
+        last = i;
+    }
+    if (alive == 0) return -2;                // 마지막 사람들이 함께 탈락 → 무승부
+    if (alive == 1) return last;
+    return -1;
+}
+
+void Room::CheckGameOver()
+{
+    if (!m_gameOverCheck) return;
+    m_gameOverCheck = false;
+    if (m_state != RS_PLAYING) return;
+
+    const int winner = CheckWinner();
+    if (winner == -1) return;                 // 아직 2명 이상 생존
+
+    // 이긴 사람 말고 이번 판 참가자가 모두 방을 나갔으면 OVER_OTHERS_LEFT
+    // (방에 남아 있는 사람이 있다면 규칙으로 탈락한 것이므로 OVER_NORMAL)
+    unsigned char reason = OVER_NORMAL;
+    if (winner >= 0) {
+        bool othersAllLeft = true;
+        for (int i = 0; i < MAX_ROOM_PLAYER; ++i)
+            if (i != winner && m_inGame[i] && m_members[i] != -1)
+                othersAllLeft = false;
+        if (othersAllLeft)
+            reason = OVER_OTHERS_LEFT;
+    }
+    EndGame(winner, reason);
 }
 
 void Room::GetStartTile(int slot, int& x, int& y)
@@ -374,6 +422,7 @@ void Room::ApplyStageChange()
         if (!m_stage.IsAlive(i)) m_move.Eliminate(i);
     }
     SendStageState();
+    RequestGameOverCheck();   // 11/26 규칙으로 탈락했을 수 있으니 이번 루프 끝에 승자 판정 (김형민)
 }
 
 void Room::SendStageState()
@@ -489,6 +538,12 @@ bool RoomManager::CheckConsistency() const
 void RoomManager::BroadcastRoomListToLobby()
 {
     m_roomListDirty = true;
+}
+
+void RoomManager::CheckGameOvers()
+{
+    for (Room& r : m_rooms)
+        r.CheckGameOver();
 }
 
 void RoomManager::FlushRoomList()

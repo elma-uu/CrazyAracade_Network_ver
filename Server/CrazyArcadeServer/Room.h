@@ -81,6 +81,19 @@ public:
     // 게임 중이 아니면 아무 일도 하지 않는다
     void EndGame(int winnerSlot, unsigned char reason);
 
+    // 11/26 승자 판정. 생존자 = 지금 방에 남아 있고(게임 중에 나가지 않음) 스테이지 규칙으로 탈락하지 않은 사람
+    //   생존자 1명 → 그 자리 / 0명 → -2 (무승부) / 2명 이상 → -1 (계속)
+    int CheckWinner() const;
+
+    // 탈락(규칙·나감)이 생기면 부른다. 바로 판정하지 않고 표시만 해 두고,
+    // RoomManager::CheckGameOvers()가 메인 루프마다 한 번 판정한다
+    // (같은 루프에서 마지막 사람들이 함께 탈락하면 무승부가 되도록)
+    void RequestGameOverCheck() { m_gameOverCheck = true; }
+
+    // 표시가 있고 게임 중이면 판정해서, 승자가 정해졌으면 EndGame
+    //   이긴 사람 말고 모두 게임 중에 나갔으면 OVER_OTHERS_LEFT, 아니면 OVER_NORMAL
+    void CheckGameOver();
+
     // OnInput·OnAttack 등 인게임 처리에서 사용
     GameWorld& World() { return m_world; }
 
@@ -109,6 +122,8 @@ private:
 
     // 이 방에서 진행 중인 게임 (판·물풍선·고정 스텝)
     GameWorld      m_world;
+    bool           m_inGame[MAX_ROOM_PLAYER]{};   // 이번 판 참가자 (끝난 이유 판정용, 11/26)
+    bool           m_gameOverCheck = false;       // 승자 판정 요청 (11/26)
     PlayerMovement m_move;   // 게임 중 위치
     StageState     m_stage;  // 스테이지 상태
 };
@@ -140,6 +155,9 @@ public:
 
     // 표시가 있으면 로비 전원에게 지금 방 목록을 보내고 표시를 지운다. Server::Run이 루프마다 호출
     void FlushRoomList();
+
+    // 11/26 승자 판정 요청이 있는 방을 판정한다. Server::Run이 루프마다 호출
+    void CheckGameOvers();
 
     // 방 기록(자리의 세션 ID)과 세션 기록(방 번호·자리·상태)이 서로 맞는지 검사.
     // 어긋난 곳마다 "[check] ..." 로그를 남기고 false. Debug 빌드에서 패킷 처리·접속 종료 직후마다
