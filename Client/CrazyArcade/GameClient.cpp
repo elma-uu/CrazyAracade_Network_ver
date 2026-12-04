@@ -571,3 +571,10 @@ void GameClient::OnTrain(const S2C_Train* packet)
 {
     if (sInGame) SceneManager::OnTrain(*packet);
 }
+
+
+/* 수정 - 2026-12-01 */
+void GameClient::OnItemSpawn(const S2C_ItemSpawn* packet)
+{
+    if (sInGame) SceneManager::OnItemSpawn(*packet);
+}

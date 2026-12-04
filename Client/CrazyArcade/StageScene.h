@@ -16,6 +16,8 @@ public:
     bool OnItemGet(const S2C_ItemGet& packet);
     /* 수정 - 2026-11-26 */
     /* 수정 - 2026-11-28 */
+    /* 수정 - 2026-12-01 */
+    virtual bool OnItemSpawn(const S2C_ItemSpawn&) { return false; }
     virtual bool OnTrain(const S2C_Train&) { return false; }
     bool OnHit(const S2C_Hit& packet);
     bool OnExplode(const S2C_Explode& packet);
@@ -41,6 +43,8 @@ protected:
     virtual bool CanPlaceBomb(const Player& player) const;
     // 상대 물풍선에 맞았을 때 스테이지별 페널티
     virtual void OnNetworkFixedUpdate() {}
+    virtual void OnNetworkItemRemoved(int row, int col) {}
+    virtual void OnNetworkMapReset() {}
     virtual void OnPlayerHit(Player& victim, Player& attacker) = 0;
     // 물줄기가 부서지지 않는 장애물에 막혔을 때
     virtual void OnFlameBlocked(Tile& tile, Player& owner) {}
