@@ -4,6 +4,7 @@
 #include <vector>
 #include <functional>
 #include "ServerBomb.h"
+#include "ServerTrain.h"
 #include "FixedStepLoop.h"
 
 /* 수정 - 2026-11-07 */
@@ -27,6 +28,13 @@ struct ItemOwner : BombOwner {
     int timeLeftMs = 30000;
 };
 
+/* 수정 - 2026-11-25 */
+struct HitPlayer {
+    int id = -1, row = 0, col = 0;
+    bool alive = false;
+    int invincibleTicks = 0; // 50ms 단위, 원본 Player의 500ms 무적 = 10틱
+};
+
 class GameWorld {
 public:
     static constexpr int MapTiles = MAP_TILES;
@@ -35,7 +43,7 @@ public:
     template<class Move>
     void Advance(std::uint64_t elapsedMs, Move stepMovement)
     {
-        clock.Advance(elapsedMs, stepMovement, [this] { StepBomb(); });
+        clock.Advance(elapsedMs, [&] { stepMovement(); StepTrain(nullptr, {}, {}); }, [this] { StepBomb(); });
     }
     bool PlaceBomb(const C2S_Attack& request, const BombOwner& owner);
     /* 수정 - 2026-11-17 */
@@ -47,6 +55,7 @@ public:
         S2C_Attack placed{};
         if (!PlaceBomb(request, owner, &placed)) return false;
         placed.ownerId = sessionId;
+        bombs.back().ownerId = sessionId;
         room.Broadcast(&placed);
         return true;
     }
@@ -54,7 +63,11 @@ public:
     template<class Room, class Move>
     void Advance(Room& room, std::uint64_t elapsedMs, Move stepMovement)
     {
-        clock.Advance(elapsedMs, stepMovement, [this, &room] {
+        clock.Advance(elapsedMs, [&] {
+            stepMovement();
+            StepTrain(nullptr, [&room](const S2C_Train& p) { room.Broadcast(&p); }, {},
+                [&room](const S2C_ItemSpawn& p) { room.Broadcast(&p); });
+        }, [this, &room] {
             StepBomb([&room](const S2C_Explode& packet) { room.Broadcast(&packet); },
                 [&room](const S2C_BlockBreak& packet) { room.Broadcast(&packet); });
         });
@@ -70,6 +83,38 @@ public:
         room.Broadcast(&packet);
         return true;
     }
+    /* 수정 - 2026-11-25 */
+    // Room이 유지하는 실제 참가자 상태를 참조로 전달한다. 규칙 콜백은 사과/하트를 처리한다.
+    template<class Room, class Move>
+    void Advance(Room& room, std::uint64_t elapsedMs, Move stepMovement,
+        HitPlayer (&players)[MAX_ROOM_PLAYER],
+        const std::function<void(const S2C_Hit&)>& applyHit = {})
+    {
+        clock.Advance(elapsedMs, [&] {
+            stepMovement();
+            StepTrain(players, [&room](const S2C_Train& p) { room.Broadcast(&p); },
+                [&](const S2C_Hit& p) {
+                    if (applyHit) applyHit(p);
+                    room.Broadcast(&p);
+                }, [&room](const S2C_ItemSpawn& p) { room.Broadcast(&p); });
+        }, [this, &room, &players, &applyHit] {
+            for (auto& player : players)
+                if (player.invincibleTicks > 0) --player.invincibleTicks;
+            StepBomb([&room](const S2C_Explode& p) { room.Broadcast(&p); },
+                [&room](const S2C_BlockBreak& p) { room.Broadcast(&p); });
+            CheckHits(players, [&](const S2C_Hit& p) {
+                if (applyHit) applyHit(p);
+                room.Broadcast(&p);
+            });
+        });
+    }
+    /* 수정 - 2026-11-27 */
+    void StepTrain(HitPlayer* players,
+        const std::function<void(const S2C_Train&)>& broadcast,
+        const std::function<void(const S2C_Hit&)>& hit,
+        const std::function<void(const S2C_ItemSpawn&)>& spawn = {});
+    void CheckHits(HitPlayer (&players)[MAX_ROOM_PLAYER],
+        const std::function<void(const S2C_Hit&)>& broadcast);
     void StepBomb();
     void StepBomb(const std::function<void(const S2C_Explode&)>& broadcast,
         const std::function<void(const S2C_BlockBreak&)>& blockBreak = {});
@@ -85,8 +130,10 @@ public:
 private:
     bool PlaceBomb(const C2S_Attack& request, const BombOwner& owner, S2C_Attack* placed);
     bool TakeItem(ItemOwner& owner, S2C_ItemGet& packet);
+    void DropTrainItems(const std::function<void(const S2C_ItemSpawn&)>& spawn);
     int nextBombId = 0;
     FixedStepLoop clock;
+    ServerTrain train;
     std::vector<ServerBomb> bombs;
     Board board[MapTiles][MapTiles]{};
     MAP_ID mapId = MAP_FOREST;

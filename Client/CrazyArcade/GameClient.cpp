@@ -521,3 +521,24 @@ void GameClient::OnBlockBreak(const S2C_BlockBreak* packet)
 {
     if (sInGame) SceneManager::OnBlockBreak(*packet);
 }
+
+
+/* 수정 - 2026-11-24 */
+void GameClient::OnItemGet(const S2C_ItemGet* packet)
+{
+    if (sInGame) SceneManager::OnItemGet(*packet);
+}
+
+
+/* 수정 - 2026-11-26 */
+void GameClient::OnHit(const S2C_Hit* packet)
+{
+    if (sInGame) SceneManager::OnHit(*packet);
+}
+
+
+/* 수정 - 2026-11-28 */
+void GameClient::OnTrain(const S2C_Train* packet)
+{
+    if (sInGame) SceneManager::OnTrain(*packet);
+}

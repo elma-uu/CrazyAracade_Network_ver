@@ -141,7 +141,12 @@ void StageScene::UpdateOnlineInput()
 
 void StageScene::FixedUpdate()
 {
-    if (mOnline) return;   // 판정은 서버가 한다
+    /* 수정 - 2026-11-26 */
+    if (mOnline) {
+        for (auto& player : mPlayers) if (player) player->UpdateHitEffect();
+        OnNetworkFixedUpdate();
+        return; // 이동·피해 판정은 서버가 한다.
+    }
     if (IsGameOver()) return;
 
     for (auto& player : mPlayers) if (player) player->FixedUpdate();
@@ -507,4 +512,41 @@ void StageScene::RenderOnlineOverlay(HDC hdc) const
         L"Enter 또는 클릭: 로그인 화면으로", RGB(255, 255, 255), Gfx::Align::Center, 20);
     Gfx::DrawPixelText(hdc, { box.left, box.top + 186, box.right, box.top + 210 },
         std::to_wstring(remain) + L"초 뒤 자동으로 이동", RGB(150, 180, 220), Gfx::Align::Center, 16);
+}
+
+/* 수정 - 2026-11-24 */
+bool StageScene::OnItemGet(const S2C_ItemGet& packet)
+{
+    if (!mOnline || packet.size != sizeof(packet) || packet.type != S2C_ITEM_GET
+        || !TileMap::InBounds(packet.y, packet.x) || packet.item == ITEM_NONE
+        || packet.item > ITEM_CLOCK || packet.bombReach == 0 || packet.maxBomb == 0
+        || !(packet.speed >= 1.0f && packet.speed <= 1.5f)) return false;
+    const auto& start = GameClient::GameStart();
+    for (int i = 0; i < MaxPlayers; ++i) {
+        if (!mPlayers[i] || start.players[i].id != packet.id) continue;
+        mMap.At(packet.y, packet.x).item = ItemType::None;
+        // 직접 증가시키지 않고 서버가 계산한 최종 능력치를 반영한다.
+        mPlayers[i]->SetBombRange(packet.bombReach);
+        mPlayers[i]->SetMaxBombs(packet.maxBomb);
+        mPlayers[i]->SetSpeed(packet.speed);
+        return true;
+    }
+    return false;
+}
+
+/* 수정 - 2026-11-26 */
+bool StageScene::OnHit(const S2C_Hit& packet)
+{
+    if (!mOnline || packet.size != sizeof(packet) || packet.type != S2C_HIT
+        || packet.victimId < 0 || (packet.cause != HIT_BOMB && packet.cause != HIT_TRAIN))
+        return false;
+    const auto& start = GameClient::GameStart();
+    for (int i = 0; i < MaxPlayers; ++i) {
+        if (!mPlayers[i] || start.players[i].id != packet.victimId) continue;
+        // 서버가 확정한 새 피격이므로 수신 시점부터 500ms 깜빡인다.
+        mPlayers[i]->Hit(true);
+        Audio::PlayEffect("Die.wav");
+        return true;
+    }
+    return false;
 }

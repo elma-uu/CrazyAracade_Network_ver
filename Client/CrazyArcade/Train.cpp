@@ -96,3 +96,18 @@ void FloatingItem::Render(HDC hdc) const
 {
     if (const Item* item = Item::Get(mType)) item->Render(hdc, mPos.x, mPos.y);
 }
+
+/* 수정 - 2026-11-28 */
+void Train::SetNetworkRunning(bool running)
+{
+    ResetPosition();
+    mIdleMs = 0;
+    mDropItems = false;
+    mRunning = running;
+}
+
+void Train::UpdateNetwork()
+{
+    // 대기 중 자동 출발과 로컬 아이템 생성·충돌 처리를 하지 않는다.
+    if (mRunning) FixedUpdate();
+}

@@ -222,3 +222,17 @@ void CityStage::RenderOnlineHud(HDC hdc)
         DrawOnlineCardOut(hdc, i);
     }
 }
+
+/* 수정 - 2026-11-28 */
+bool CityStage::OnTrain(const S2C_Train& packet)
+{
+    if (!IsOnline() || packet.size != sizeof(packet) || packet.type != S2C_TRAIN)
+        return false;
+    mTrain.SetNetworkRunning(packet.spawned);
+    return true;
+}
+
+void CityStage::OnNetworkFixedUpdate()
+{
+    mTrain.UpdateNetwork();
+}

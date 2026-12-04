@@ -6,12 +6,15 @@
 // 물풍선에 맞으면 -2초, 기차에 치이면 -5초. 기차가 뿌리는 시계 아이템은 +5초.
 class CityStage : public StageScene {
 public:
+    /* 수정 - 2026-11-28 */
+    bool OnTrain(const S2C_Train& packet) override;
     void AddTime(Player& player, int seconds) override;
 
 protected:
     void BuildMap(TileMap& map) override;
     POINT GetSpawnTile(int playerIndex) const override;
     void OnFixedUpdate() override;
+    void OnNetworkFixedUpdate() override;
 
     void OnPlayerHit(Player& victim, Player& attacker) override;
 

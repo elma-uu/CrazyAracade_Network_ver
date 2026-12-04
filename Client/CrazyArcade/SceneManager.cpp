@@ -107,3 +107,30 @@ bool SceneManager::OnBlockBreak(const S2C_BlockBreak& packet)
     auto* stage = dynamic_cast<StageScene*>(sActive.get());
     return stage && stage->OnBlockBreak(packet);
 }
+
+
+/* 수정 - 2026-11-24 */
+bool SceneManager::OnItemGet(const S2C_ItemGet& packet)
+{
+    ApplyPendingChange();
+    auto* stage = dynamic_cast<StageScene*>(sActive.get());
+    return stage && stage->OnItemGet(packet);
+}
+
+
+/* 수정 - 2026-11-26 */
+bool SceneManager::OnHit(const S2C_Hit& packet)
+{
+    ApplyPendingChange();
+    auto* stage = dynamic_cast<StageScene*>(sActive.get());
+    return stage && stage->OnHit(packet);
+}
+
+
+/* 수정 - 2026-11-28 */
+bool SceneManager::OnTrain(const S2C_Train& packet)
+{
+    ApplyPendingChange();
+    auto* stage = dynamic_cast<StageScene*>(sActive.get());
+    return stage && stage->OnTrain(packet);
+}
