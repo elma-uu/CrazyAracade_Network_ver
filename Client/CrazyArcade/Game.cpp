@@ -107,6 +107,14 @@ void Game::Frame()
     bool sceneChanged = SceneManager::ApplyPendingChange();
 
     Input::Update();
+    /* 수정 - 2026-12-05: 기존 로그인/디버그 키와 겹치지 않는 볼륨 단축키 */
+    int volumeStep = (Input::GetKeyDown(VK_F11) ? 10 : 0)
+        - (Input::GetKeyDown(VK_F10) ? 10 : 0);
+    if (volumeStep != 0) {
+        if (Input::GetKey(VK_SHIFT)) Audio::SetEffectVolume(Audio::EffectVolume() + volumeStep);
+        else Audio::SetMusicVolume(Audio::MusicVolume() + volumeStep);
+    }
+    if (Input::GetKeyDown(VK_F12)) Audio::SetMuted(!Audio::IsMuted());
     Time::Update();
     Audio::Update();
     // 서버 패킷을 먼저 처리한다
@@ -127,6 +135,13 @@ void Game::Frame()
     FillRect(sBackDC, &rc, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
     SceneManager::Render(sBackDC);
     GameClient::RenderOverlay(sBackDC);
+    /* 수정 - 2026-12-05 */
+    RECT audioBar = {0, Config::ScreenHeight - 24, Config::ScreenWidth, Config::ScreenHeight};
+    FillRect(sBackDC, &audioBar, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    std::wstring audioText = L"BGM " + std::to_wstring(Audio::MusicVolume())
+        + L"% [F10/F11]   SFX " + std::to_wstring(Audio::EffectVolume())
+        + L"% [Shift+F10/F11]   [F12] " + (Audio::IsMuted() ? L"MUTED" : L"SOUND ON");
+    Gfx::DrawSmallText(sBackDC, 12, Config::ScreenHeight - 21, audioText);
 
     HDC hdc = GetDC(sHwnd);
     Present(hdc);
