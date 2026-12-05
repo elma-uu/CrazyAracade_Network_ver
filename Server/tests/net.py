@@ -10,7 +10,7 @@ EXE = os.environ.get("CA_SERVER_EXE", os.path.join(HERE, "..", "x64", "Debug", "
 LOG_DIR = os.path.join(HERE, "logs")
 HOST, PORT = "127.0.0.1", 9000
 RST = b"\x01\x00\x00\x00\x00\x00\x00\x00"   # SO_LINGER {1, 0}: close()가 RST를 보낸다 (강제 끊김)
-T = dict(LOGIN=3, LOGIN_RESULT=4, ROOM_LIST=5, ROOM_LIST_R=6, JOIN=7, ENTER=8, ROOM_INFO=9, SELECT_MAP=10,
+T = dict(LOGIN=3, LOGIN_RESULT=4, ROOM_LIST=5, ROOM_LIST_R=6, JOIN=7, ENTER=8, ROOM_INFO=9, SELECT_MAP=10, SELECT_COLOR=11,
          READY=12, START=13, LEAVE=14, PLAYER_LEAVE=15, GAME_START=16, MAP_INFO=17, INPUT=18, STAGE=27, GAME_OVER=29)
 RECORDS = os.path.join(os.path.dirname(os.path.abspath(EXE)), "records.txt")
 _records_before = open(RECORDS, "rb").read() if os.path.exists(RECORDS) else None   # 테스트 전 전적 파일
