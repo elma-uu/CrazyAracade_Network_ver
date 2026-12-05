@@ -135,7 +135,7 @@ void StageScene::Update(float deltaTime)
     }
 }
 
-// 방향이 바뀔 때만 C2S_Input을 보낸다
+// 방향이 바뀔 때만 C2S_Input을 보낸다, 물풍선 키는 누를 때마다 C2S_Attack
 void StageScene::UpdateOnlineInput()
 {
     // 위, 아래, 왼쪽, 오른쪽
@@ -166,6 +166,11 @@ void StageScene::UpdateOnlineInput()
         NetworkManager::SendInput(dir);
         mSentDir = dir;
     }
+
+    // 12/4 (김형민) 물풍선: 누른 순간 한 번 C2S_Attack. 방향키 두 벌처럼 Space·Enter 둘 다 받는다.
+    // 개수·같은 칸·죽은 사람은 서버가 거른다 (S2C_Attack이 와야 화면에 놓인다)
+    if (Input::GetKeyDown(VK_SPACE) || Input::GetKeyDown(VK_RETURN))
+        NetworkManager::SendAttack();
 }
 
 void StageScene::FixedUpdate()

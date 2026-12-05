@@ -39,6 +39,8 @@ public:
     static void SendStartGame();
     // 방향키를 누르거나 뗄 때만
     static void SendInput(INPUT_DIR dir);
+    // 물풍선 설치 요청 (12/4 김형민: 빠져 있던 C2S_Attack 송신)
+    static void SendAttack();
 
 private:
     static bool DoRecv();

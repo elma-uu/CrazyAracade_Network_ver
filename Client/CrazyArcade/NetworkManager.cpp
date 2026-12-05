@@ -313,6 +313,15 @@ void NetworkManager::SendInput(INPUT_DIR dir)
     SendPacket(&p);
 }
 
+// 12/4 (김형민) 설치 가능 여부·위치·사거리는 서버가 정하고 S2C_Attack으로 알려 준다
+void NetworkManager::SendAttack()
+{
+    C2S_Attack p = {};
+    p.size = sizeof(p);
+    p.type = C2S_ATTACK;
+    SendPacket(&p);
+}
+
 bool NetworkManager::ProcessPacket(unsigned char* packet)
 {
     auto header = reinterpret_cast<PACKET_HEADER*>(packet);
