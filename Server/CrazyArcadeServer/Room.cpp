@@ -2,8 +2,18 @@
 #include "Session.h"
 #include "RecordDB.h"
 #include <cstring>
+#include <exception>
 #include <iostream>
 #include <string>
+
+namespace {
+    // 12/3 클라이언트가 반복할 수 있는 방 로그(거절·맵 변경)도 그 세션의 반복 로그 제한을 따른다
+    bool NoisyLogOk(int sessionId)
+    {
+        if (sessionId < 0 || sessionId >= MAX_USER) return true;
+        return g_sessions[sessionId].AllowNoisyLog();
+    }
+}
 
 RoomManager g_roomManager;
 
@@ -148,7 +158,7 @@ bool Room::SelectMap(int sessionId, int mapId)
     else if (mapId < MAP_FOREST || mapId > MAP_ICE)    reason = "invalid map";
 
     if (reason) {
-        std::cout << "[room " << m_id << "] select map rejected (id " << sessionId << "): "
+        if (NoisyLogOk(sessionId)) std::cout << "[room " << m_id << "] select map rejected (id " << sessionId << "): "
                   << reason << std::endl;
         return false;
     }
@@ -159,7 +169,7 @@ bool Room::SelectMap(int sessionId, int mapId)
     // 맵이 바뀌면 전원 레디 해제
     for (bool& ready : m_ready)
         ready = false;
-    std::cout << "[room " << m_id << "] map -> " << mapId << " (ready cleared)" << std::endl;
+    if (NoisyLogOk(sessionId)) std::cout << "[room " << m_id << "] map -> " << mapId << " (ready cleared)" << std::endl;
     return true;
 }
 
@@ -177,7 +187,8 @@ bool Room::SetColor(int slot, int color)
     }
 
     if (reason) {
-        std::cout << "[room " << m_id << "] select color " << color << " rejected (slot " << slot
+        const int who = (slot >= 0 && slot < MAX_ROOM_PLAYER) ? m_members[slot] : -1;
+        if (NoisyLogOk(who)) std::cout << "[room " << m_id << "] select color " << color << " rejected (slot " << slot
                   << "): " << reason << std::endl;
         return false;
     }
@@ -213,7 +224,7 @@ bool Room::RequestStart(int sessionId)
     else if (!CanStart())           reason = "not everyone is ready";
 
     if (reason) {
-        std::cout << "[room " << m_id << "] start rejected (id " << sessionId << "): "
+        if (NoisyLogOk(sessionId)) std::cout << "[room " << m_id << "] start rejected (id " << sessionId << "): "
                   << reason << std::endl;
         return false;
     }
@@ -669,8 +680,17 @@ void RoomManager::BroadcastRoomListToLobby()
 
 void RoomManager::Update(long long nowMs)
 {
-    for (Room& r : m_rooms)
-        r.Update(nowMs);   // 게임 중이 아니면 Room::Update가 바로 돌아간다
+    for (Room& r : m_rooms) {
+        // 12/3 한 방의 게임 진행에서 예외가 나도 서버와 다른 방은 계속 돈다.
+        // 그 판은 더 진행할 수 없으므로 무승부로 끝내고 참가자를 대기방으로 돌려보낸다
+        try {
+            r.Update(nowMs);   // 게임 중이 아니면 Room::Update가 바로 돌아간다
+        } catch (const std::exception& e) {
+            std::cout << "[error] room " << r.GetId() << " game update failed: " << e.what()
+                      << " -> game ended as a draw" << std::endl;
+            try { r.EndGame(-2, OVER_NORMAL); } catch (...) {}
+        }
+    }
 }
 
 void RoomManager::CheckGameOvers()

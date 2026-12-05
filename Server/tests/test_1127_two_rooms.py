@@ -64,10 +64,13 @@ for n, (r, k) in enumerate(order):
     leaver = rooms[r][k]
     leaver.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, RST)
     leaver.close()
-    time.sleep(0.3)
     stay = [s for i, s in enumerate(rooms[r]) if i != k and s.fileno() != -1]
-    got_same = types(drain(stay[0], 0.3))
+    # 12/3: 고정 시간 대신 알림(PlayerLeave → RoomInfo)이 올 때까지 기다린다 (PC가 바쁠 때 늦게 와도 통과하도록).
+    # GameOver는 같은 루프에서 그 뒤에 오므로 조금 더 받는다
+    _, skipped = wait_for(stay[0], T["ROOM_INFO"], 3)
+    got_same = skipped + [T["ROOM_INFO"]] + types(drain(stay[0], 0.3))
     for s in stay[1:]:                       # 같은 방 나머지 사람의 알림도 비워 둔다
+        wait_for(s, T["ROOM_INFO"], 3)
         drain(s, 0.1)
     got_other = [types(drain(s, 0.1)) for s in rooms[other] if s.fileno() != -1]
     last_in_room = (k == 2)

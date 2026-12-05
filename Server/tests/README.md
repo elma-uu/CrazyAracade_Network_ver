@@ -15,6 +15,7 @@ python test_1127_two_rooms.py
 python test_1129_full_game.py
 python test_1130_records.py
 python test_1202_stability.py
+python test_1203_logs.py
 ```
 
 다른 exe로 시험하려면 환경 변수 `CA_SERVER_EXE`에 경로를 넣는다.
@@ -33,6 +34,7 @@ python test_1202_stability.py
 | `test_1129_full_game.py` | 메인 루프 3단계(게임 진행): 숲(이동·막힘, 물풍선 피하기, 자기 물풍선에 탈락 → 승리, 두 번째 판), 얼음(하트 3개 → 탈락), 도시(30초 시간 만료 → 무승부, 기차·아이템). 세 방 동시 진행, 약 35초 |
 | `test_1130_records.py` | 로그인 전적(파일에 있는 닉네임·처음 보는 닉네임), 판 끝 1승·1패와 `S2C_GameOver`의 받는 사람 전적, 게임 중 이탈 1패, 무승부는 기록 없음, 서버 재시작 후에도 유지. 약 40초 |
 | `test_1202_stability.py` | 봇 8명이 방 2개에서 무작위로 움직이고 물풍선을 놓으며 연속으로 판을 한다. 게임 중 끊김·게임 중인 방 입장 거절, 같은 방 같은 결과, 방끼리 안 섞임, 패킷 크기, 전적 파일, 에러·`[check]` 없음, 서버 메모리. 기본 방마다 3판(약 40초), `CA_ROUNDS=20`이면 20판, `CA_SEED`로 같은 무작위 재현 |
+| `test_1203_logs.py` | 로그 줄마다 시각, 끊긴 이유(closed by client / connection reset / bad packet), RST는 `[error]`가 아님, 무시한 패킷 2000개 → 로그 10줄 + 건너뛴 줄 수, 그동안에도 다른 클라 응답, 방장 맵 300번 변경도 같은 제한 |
 | `test_1128_recorddb.cpp` | `RecordDB` 단위 테스트 (C++): 없는 파일, 저장·다시 읽기, 틀린 줄, 65535 상한, 저장 실패 시 원본 유지 |
 | `net.py` | 공용 도우미 (서버 실행, 패킷 만들기·받기, 로그인·입장·시작, 인게임 패킷 기록기 `Rec`·`setup`, 전적 파일 백업·복원) |
 | `run_cpp_test.bat` | C++ 단위 테스트 빌드·실행 (`run_cpp_test.bat test_1128_recorddb`) |

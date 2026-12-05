@@ -232,11 +232,11 @@ check("records.txt matches every game result (win/lose per name)", rec_file == w
 log = srv.text()
 check("server: exactly one disconnect so far (the planned mid-game leave)", log.count("disconnected") == 1,
       str(log.count("disconnected")))
-# 게임 중에 끊긴 봇은 받지 않은 데이터가 남은 채로 닫혀 RST가 가므로 서버가 recv 10054를 남긴다 (끊김 1건과 같은 것)
-errors = [l for l in log.splitlines() if "[error]" in l and "recv 10054" not in l]
-check("server: no errors other than the planned reset, no bad packets or send-queue overflow",
-      not errors and log.count("recv 10054") <= 1 and "bad packet" not in log and "bad size" not in log
-      and "overflow" not in log, str(errors[:3]))
+# 게임 중에 끊긴 봇은 받지 않은 데이터가 남은 채로 닫혀 RST가 간다. 12/3부터 서버는 이것을 [error]가 아니라
+# "disconnected (connection reset)"으로 남긴다
+errors = [l for l in log.splitlines() if "[error]" in l]
+check("server: no errors, bad packets or send-queue overflow (the planned leave is a 'connection reset')",
+      not errors and "bad packet" not in log and "bad size" not in log and "overflow" not in log, str(errors[:3]))
 check("server process still running", srv.p.poll() is None)
 growth = mem1 - (mem_after_first or mem0)
 print(f"  server memory {mem0:.1f} MB -> {mem1:.1f} MB, CPU {cpu1 - cpu0:.1f}s over {wall:.0f}s "

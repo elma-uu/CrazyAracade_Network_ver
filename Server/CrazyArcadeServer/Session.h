@@ -1,6 +1,7 @@
 #pragma once
 #include <WinSock2.h>
 #include <array>
+#include <string>
 #include <vector>
 #include "protocol.h"
 
@@ -59,6 +60,17 @@ public:
     // 로그인을 마친 세션인지 (S2C_LoginResult 성공 후 ST_LOBBY 이상)
     bool IsLoggedIn() const { return m_state >= ST_LOBBY; }
 
+    // 12/3 끊긴 이유 ("closed by client", "connection reset", "bad packet size" ...).
+    // 처음 정해진 이유만 남기고, Server::Disconnect가 "disconnected (이유)" 한 줄로 찍는다
+    void SetCloseReason(const char* reason) { if (m_closeReason.empty()) m_closeReason = reason; }
+    const std::string& CloseReason() const { return m_closeReason; }
+
+    // 12/3 클라이언트가 얼마든지 반복할 수 있는 로그(무시한 패킷, 거절, 레디·맵 변경 등)는
+    // 세션마다 5초에 10줄까지만 찍는다. false면 찍지 말 것 (건너뛴 줄 수는 세어 두었다가 알린다).
+    // 패킷을 쏟아붓는 클라이언트 하나 때문에 콘솔 출력이 메인 루프를 붙잡지 않게 한다
+    bool AllowNoisyLog();
+    int  SkippedLogs() const { return m_skippedTotal; }
+
 private:
     // C2S 핸들러 (ProcessPacket에서 호출)
     void OnEcho(const C2S_Echo* p);
@@ -86,6 +98,13 @@ private:
 
     // 아직 못 보낸 데이터 (논블로킹 send의 부분 전송 대비)
     std::vector<unsigned char> m_sendQueue;
+
+    // 12/3 끊긴 이유 · 반복 로그 제한
+    std::string        m_closeReason;
+    unsigned long long m_logWindowStart = 0;   // 지금 5초 구간이 시작된 시각 (GetTickCount64)
+    int                m_windowLogs = 0;       // 이번 구간에 찍은 줄
+    int                m_windowSkipped = 0;    // 이번 구간에 건너뛴 줄
+    int                m_skippedTotal = 0;     // 접속한 뒤로 건너뛴 줄
 };
 
 // 접속자 전체 (배열 번호 = 세션 ID, 최대 MAX_USER명). 정의는 Server.cpp

@@ -4,6 +4,7 @@
 #include "RecordDB.h"
 #include <cstring>
 #include <iostream>
+#include <string>
 
 void SESSION::Init(int id, SOCKET sock)
 {
@@ -15,6 +16,9 @@ void SESSION::Init(int id, SOCKET sock)
     m_slot = -1;
     m_prevRemain = 0;
     m_sendQueue.clear();
+    m_closeReason.clear();
+    m_logWindowStart = 0;
+    m_windowLogs = m_windowSkipped = m_skippedTotal = 0;
 }
 
 // 다음 접속자가 이 자리를 그대로 쓰므로, 이전 접속자의 흔적을 모두 지운다.
@@ -31,7 +35,41 @@ void SESSION::Reset()
     m_prevRemain = 0;
     m_sendQueue.clear();
     m_sendQueue.shrink_to_fit();   // 큐가 크게 자랐던 자리의 메모리도 돌려준다
+    m_closeReason.clear();
+    m_logWindowStart = 0;
+    m_windowLogs = m_windowSkipped = m_skippedTotal = 0;
     m_state = ST_FREE;
+}
+
+namespace {
+    constexpr unsigned long long kLogWindowMs  = 5000;   // 반복 로그 제한 구간
+    constexpr int                kLogsPerWindow = 10;    // 구간마다 찍는 줄 수
+
+    // 상대가 연결을 끊은 경우 (RST). 클라이언트가 받지 않은 데이터를 남긴 채 닫거나 강제 종료하면
+    // 이렇게 온다. 서버 문제가 아니므로 [error]가 아니라 끊긴 이유로만 남긴다
+    bool IsPeerReset(int err)
+    {
+        return err == WSAECONNRESET || err == WSAECONNABORTED || err == WSAESHUTDOWN;
+    }
+}
+
+bool SESSION::AllowNoisyLog()
+{
+    const unsigned long long now = GetTickCount64();
+    if (now - m_logWindowStart >= kLogWindowMs) {   // 새 구간: 지난 구간에 건너뛴 줄이 있으면 알린다
+        if (m_windowSkipped > 0)
+            std::cout << "[" << m_id << "] (" << m_windowSkipped << " similar log lines skipped)" << std::endl;
+        m_logWindowStart = now;
+        m_windowLogs = 0;
+        m_windowSkipped = 0;
+    }
+    if (m_windowLogs < kLogsPerWindow) {
+        ++m_windowLogs;
+        return true;
+    }
+    ++m_windowSkipped;
+    ++m_skippedTotal;
+    return false;
 }
 
 // 논블로킹 send는 일부만 보내거나 WSAEWOULDBLOCK을 돌려줄 수 있어서
@@ -52,8 +90,13 @@ bool SESSION::FlushSend()
         if (ret == SOCKET_ERROR) {
             int err = WSAGetLastError();
             if (err != WSAEWOULDBLOCK) {   // 진짜 에러 → 접속 종료
-                std::cout << "[" << m_id << "] ";
-                PrintSocketError("send", err);
+                if (IsPeerReset(err)) {
+                    SetCloseReason("connection reset");
+                } else {
+                    std::cout << "[" << m_id << "] ";
+                    PrintSocketError("send", err);
+                    SetCloseReason("send error");
+                }
                 return false;
             }
             break;                         // 지금은 못 보냄 → 다음 루프에서
@@ -67,6 +110,7 @@ bool SESSION::FlushSend()
     if (m_sendQueue.size() > static_cast<size_t>(MAX_SEND_QUEUE)) {
         std::cout << "[" << m_id << "] send queue overflow ("
                   << m_sendQueue.size() << " bytes)" << std::endl;
+        SetCloseReason("send queue overflow");
         return false;
     }
     return true;
@@ -91,12 +135,19 @@ bool SESSION::DoRecv()
             int err = WSAGetLastError();
             if (err == WSAEWOULDBLOCK)   // 지금은 받을 데이터 없음 (정상)
                 return true;
-            std::cout << "[" << m_id << "] ";
-            PrintSocketError("recv", err);
+            if (IsPeerReset(err)) {      // 상대가 강제로 끊음 (12/3: 에러가 아니라 끊긴 이유로)
+                SetCloseReason("connection reset");
+            } else {
+                std::cout << "[" << m_id << "] ";
+                PrintSocketError("recv", err);
+                SetCloseReason("recv error");
+            }
             return false;
         }
-        if (ret == 0)                    // 상대가 연결 종료
+        if (ret == 0) {                  // 상대가 연결 종료 (closesocket·프로그램 종료)
+            SetCloseReason("closed by client");
             return false;
+        }
 
         unsigned char* packet_start = m_recvBuf;
         int remain_data = m_prevRemain + ret;
@@ -110,6 +161,7 @@ bool SESSION::DoRecv()
             if (packet_size < static_cast<int>(sizeof(PACKET_HEADER)) ||
                 packet_size > MAX_PACKET_SIZE) {
                 std::cout << "[" << m_id << "] bad packet size " << packet_size << std::endl;
+                SetCloseReason("bad packet");
                 return false;
             }
 
@@ -173,21 +225,24 @@ bool SESSION::ProcessPacket(unsigned char* packet)
     int expected = GetPacketSize(header->type);
     if (expected == 0) {
         // 모르는 종류 → 로그만 남기고 무시
-        std::cout << "[" << m_id << "] unknown packet type=" << static_cast<int>(header->type)
-                  << " size=" << header->size << std::endl;
+        if (AllowNoisyLog())
+            std::cout << "[" << m_id << "] unknown packet type=" << static_cast<int>(header->type)
+                      << " size=" << header->size << std::endl;
         return true;
     }
     if (header->size != expected) {
         std::cout << "[" << m_id << "] bad size for type " << static_cast<int>(header->type)
                   << ": " << header->size << " (expected " << expected << ")" << std::endl;
+        SetCloseReason("bad packet");
         return false;
     }
 
     // 지금 상태에서 받을 수 없는 패킷 → 로그만 남기고 무시 (예: 로비에서 온 C2S_Attack)
     // 모양은 정상이므로 접속은 끊지 않는다
     if (!IsAllowed(header->type)) {
-        std::cout << "[" << m_id << "] not allowed, type " << static_cast<int>(header->type)
-                  << " (state " << StateName(m_state) << ")" << std::endl;
+        if (AllowNoisyLog())
+            std::cout << "[" << m_id << "] not allowed, type " << static_cast<int>(header->type)
+                      << " (state " << StateName(m_state) << ")" << std::endl;
         return true;
     }
 
@@ -227,7 +282,7 @@ bool SESSION::ProcessPacket(unsigned char* packet)
         break;
     default:
         // 아직 처리하지 않는 패킷 → 로그만 남기고 무시
-        std::cout << "[" << m_id << "] unhandled packet type=" << static_cast<int>(header->type)
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] unhandled packet type=" << static_cast<int>(header->type)
                   << " size=" << header->size << std::endl;
         break;
     }
@@ -246,7 +301,7 @@ void SESSION::OnEcho(const C2S_Echo* p)
     // 로그 출력용 복사본: 클라가 '\0' 없이 64바이트를 꽉 채워 보내도 안전하게
     char text[sizeof(p->message) + 1]{};
     memcpy(text, p->message, sizeof(p->message));
-    std::cout << "[" << m_id << "] echo: " << text << std::endl;
+    if (AllowNoisyLog()) std::cout << "[" << m_id << "] echo: " << text << std::endl;
 }
 
 namespace {
@@ -285,19 +340,19 @@ void SESSION::OnLogin(const C2S_Login* p)
 {
     if (m_state != ST_CONNECTED) {
         // 이미 로비 이후 상태 → 응답 없이 무시
-        std::cout << "[" << m_id << "] login ignored: already logged in as "
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] login ignored: already logged in as "
                   << m_name << std::endl;
         return;
     }
 
     if (const char* reason = CheckName(p->name)) {
-        std::cout << "[" << m_id << "] login failed: " << reason << std::endl;
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] login failed: " << reason << std::endl;
         SendLoginResult(false);
         return;
     }
 
     if (IsNameInUse(p->name, m_id)) {
-        std::cout << "[" << m_id << "] login failed: duplicate name " << p->name << std::endl;
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] login failed: duplicate name " << p->name << std::endl;
         SendLoginResult(false);
         return;
     }
@@ -331,7 +386,7 @@ void SESSION::OnRoomList(const C2S_RoomList*)
 {
     if (m_state != ST_LOBBY) {
         // 로비가 아니면 무시
-        std::cout << "[" << m_id << "] room list ignored: not in lobby" << std::endl;
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] room list ignored: not in lobby" << std::endl;
         return;
     }
     SendRoomList();
@@ -366,21 +421,21 @@ void SESSION::OnJoinRoom(const C2S_JoinRoom* p)
 {
     if (m_state != ST_LOBBY) {
         // 로그인 전이거나 이미 방/게임 중 → 응답 없이 무시
-        std::cout << "[" << m_id << "] join room ignored: not in lobby" << std::endl;
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] join room ignored: not in lobby" << std::endl;
         return;
     }
 
     int roomId = p->roomId;
     if (!RoomManager::IsValidRoomId(roomId)) {
         // 클라 화면에는 1~8번만 있으므로 그 밖의 번호는 잘못된 요청 → 무시
-        std::cout << "[" << m_id << "] join room ignored: invalid room " << roomId << std::endl;
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] join room ignored: invalid room " << roomId << std::endl;
         return;
     }
 
     int slot = -1;
     unsigned char failReason = ENTER_OK;
     if (!g_roomManager.JoinRoom(m_id, roomId, slot, failReason)) {
-        std::cout << "[" << m_id << "] join room " << roomId << " failed: "
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] join room " << roomId << " failed: "
                   << (failReason == ENTER_PLAYING ? "playing" : "full") << std::endl;
         SendRoomEnterResult(false, roomId, -1, failReason);
         return;
@@ -406,7 +461,7 @@ void SESSION::OnJoinRoom(const C2S_JoinRoom* p)
 void SESSION::OnLeaveRoom(const C2S_LeaveRoom*)
 {
     if (m_state != ST_ROOM) {
-        std::cout << "[" << m_id << "] leave room ignored: not in a room" << std::endl;
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] leave room ignored: not in a room" << std::endl;
         return;
     }
 
@@ -425,7 +480,7 @@ void SESSION::OnLeaveRoom(const C2S_LeaveRoom*)
 void SESSION::OnSelectMap(const C2S_SelectMap* p)
 {
     if (m_state != ST_ROOM) {
-        std::cout << "[" << m_id << "] select map ignored: not in a room" << std::endl;
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] select map ignored: not in a room" << std::endl;
         return;
     }
     Room& room = g_roomManager.Get(m_roomId);
@@ -440,7 +495,7 @@ void SESSION::OnSelectMap(const C2S_SelectMap* p)
 void SESSION::OnSelectColor(const C2S_SelectColor* p)
 {
     if (m_state != ST_ROOM) {
-        std::cout << "[" << m_id << "] select color ignored: not in a room" << std::endl;
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] select color ignored: not in a room" << std::endl;
         return;
     }
     Room& room = g_roomManager.Get(m_roomId);
@@ -457,12 +512,12 @@ void SESSION::OnSelectColor(const C2S_SelectColor* p)
 void SESSION::OnReady(const C2S_Ready* p)
 {
     if (m_state != ST_ROOM) {
-        std::cout << "[" << m_id << "] ready ignored: not in a room" << std::endl;
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] ready ignored: not in a room" << std::endl;
         return;
     }
     Room& room = g_roomManager.Get(m_roomId);
     if (room.GetState() != RS_WAITING) {
-        std::cout << "[" << m_id << "] ready ignored: room " << m_roomId << " not waiting" << std::endl;
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] ready ignored: room " << m_roomId << " not waiting" << std::endl;
         return;
     }
     bool ready = p->ready;   // 0/1로 정리
@@ -470,7 +525,7 @@ void SESSION::OnReady(const C2S_Ready* p)
         return;              // 바뀐 것 없음
     room.SetReady(m_slot, ready);
     room.SendRoomInfo();
-    std::cout << "[" << m_id << "] ready " << (ready ? "on" : "off") << std::endl;
+    if (AllowNoisyLog()) std::cout << "[" << m_id << "] ready " << (ready ? "on" : "off") << std::endl;
 }
 
 // 방장의 시작 요청. 방장이 아니거나 조건(2명 이상, 방장 포함 전원 레디)이 안 되면
@@ -478,7 +533,7 @@ void SESSION::OnReady(const C2S_Ready* p)
 void SESSION::OnStartGame(const C2S_StartGame*)
 {
     if (m_state != ST_ROOM) {
-        std::cout << "[" << m_id << "] start ignored: not in a room" << std::endl;
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] start ignored: not in a room" << std::endl;
         return;
     }
     g_roomManager.Get(m_roomId).RequestStart(m_id);
@@ -488,7 +543,7 @@ void SESSION::OnStartGame(const C2S_StartGame*)
 void SESSION::OnInput(const C2S_Input* p)
 {
     if (m_state != ST_INGAME) {
-        std::cout << "[" << m_id << "] input ignored: not in game" << std::endl;
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] input ignored: not in game" << std::endl;
         return;
     }
     g_roomManager.Get(m_roomId).Movement().SetInput(m_slot, p->dir);

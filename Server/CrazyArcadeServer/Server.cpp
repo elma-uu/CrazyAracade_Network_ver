@@ -4,7 +4,10 @@
 #include <WS2tcpip.h>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
+#include <exception>
 #include <iostream>
+#include <streambuf>
 #include <string>
 
 // 접속자 전체: 배열 번호 = 세션 ID. 끊긴 자리(ST_FREE)는 다음 접속자가 재사용한다.
@@ -26,6 +29,38 @@ namespace {
         g_running = false;
         return TRUE;
     }
+
+    // 12/3 줄마다 앞에 시각을 붙여 원래 출력(콘솔·파일)으로 넘기는 streambuf.
+    // 기존 std::cout 코드는 그대로 두고 로그만 "언제 일어났는지" 알 수 있게 한다
+    class TimestampBuf : public std::streambuf {
+    public:
+        explicit TimestampBuf(std::streambuf* out) : m_out(out) {}
+    protected:
+        int overflow(int ch) override
+        {
+            if (ch == traits_type::eof()) return traits_type::not_eof(ch);
+            if (m_lineStart) {
+                SYSTEMTIME t;
+                GetLocalTime(&t);
+                char stamp[16];
+                int n = std::snprintf(stamp, sizeof(stamp), "%02d:%02d:%02d.%03d ",
+                                      t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+                m_out->sputn(stamp, n);
+            }
+            m_lineStart = (ch == '\n');
+            return m_out->sputc(static_cast<char>(ch));
+        }
+        int sync() override { return m_out->pubsync(); }
+    private:
+        std::streambuf* m_out;
+        bool m_lineStart = true;
+    };
+}
+
+void EnableLogTimestamps()
+{
+    static TimestampBuf buf(std::cout.rdbuf());
+    std::cout.rdbuf(&buf);
 }
 
 void PrintSocketError(const char* where, int err)
@@ -104,13 +139,26 @@ void Server::Run()
     std::cout << "[server] running (Ctrl+C to stop)" << std::endl;
 
     while (g_running) {
+      // 12/3 마지막 방어선: 루프 안에서 예상하지 못한 예외가 나도 로그만 남기고 다음 루프를 돈다
+      try {
         // 1. 새 접속 받기 (없으면 바로 넘어감)
         AcceptClients();
 
         // 2. 받기 → 패킷 재조립 → ProcessPacket (접속 종료·잘못된 패킷이면 끊기)
-        for (SESSION& s : g_sessions)
-            if (s.InUse() && !s.DoRecv())
+        //    한 세션의 패킷 처리에서 예외가 나면 그 세션만 끊고 나머지는 계속 (12/3)
+        for (SESSION& s : g_sessions) {
+            if (!s.InUse()) continue;
+            bool ok = false;
+            try {
+                ok = s.DoRecv();
+            } catch (const std::exception& e) {
+                std::cout << "[error] [" << s.GetId() << "] exception while handling packets: "
+                          << e.what() << std::endl;
+                s.SetCloseReason("server exception");
+            }
+            if (!ok)
                 Disconnect(s.GetId());
+        }
 
         // 3. 게임 중인 방 갱신: 흐른 시간만큼 이동 12ms, 물풍선 50ms 고정 스텝 (11/29)
         g_roomManager.Update(NowMs());
@@ -126,9 +174,16 @@ void Server::Run()
             if (s.InUse() && !s.FlushSend())
                 Disconnect(s.GetId());
 
+      } catch (const std::exception& e) {
+        std::cout << "[error] main loop exception: " << e.what() << std::endl;
+      } catch (...) {
+        std::cout << "[error] main loop: unknown exception" << std::endl;
+      }
+
         // 5. CPU 사용량 줄이기
         Sleep(1);
     }
+    std::cout << "[server] stopping" << std::endl;
 }
 
 void Server::AcceptClients()
@@ -197,8 +252,14 @@ void Server::Disconnect(int id)
     }
     // 3) 전적 파일 저장: 게임 중에 끊겼으면 위 LeaveRoom(Room::Leave)에서 1패 기록 후 저장 (11/30)
     // 4) closesocket 후 ST_FREE로 되돌려 다음 접속자가 쓰게 한다
+    //    끊긴 이유는 한 줄로 (12/3): closed by client / connection reset / bad packet / send queue overflow ...
+    const std::string reason = s.CloseReason().empty() ? std::string("closed by server") : s.CloseReason();
+    const int skipped = s.SkippedLogs();
     s.Reset();
-    std::cout << "[" << id << "] disconnected" << std::endl;
+    std::cout << "[" << id << "] disconnected (" << reason;
+    if (skipped > 0)
+        std::cout << ", " << skipped << " repeated log lines were skipped";
+    std::cout << ")" << std::endl;
 
 #ifdef _DEBUG
     g_roomManager.CheckConsistency();   // 나간 사람이 어느 방에도 남지 않았는지 (Debug 빌드만)
@@ -207,8 +268,11 @@ void Server::Disconnect(int id)
 
 void Server::Shutdown()
 {
-    for (int i = 0; i < MAX_USER; ++i)
+    for (int i = 0; i < MAX_USER; ++i) {
+        if (g_sessions[i].InUse())
+            g_sessions[i].SetCloseReason("server shutdown");
         Disconnect(i);
+    }
 
     if (m_listen != INVALID_SOCKET) {
         closesocket(m_listen);

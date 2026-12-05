@@ -32,3 +32,6 @@ private:
 
 // 소켓 에러를 "[where] 코드: 설명" 형식으로 출력
 void PrintSocketError(const char* where, int err);
+
+// 12/3 이후 std::cout으로 찍는 모든 줄 앞에 "HH:MM:SS.mmm "을 붙인다 (main에서 한 번)
+void EnableLogTimestamps();

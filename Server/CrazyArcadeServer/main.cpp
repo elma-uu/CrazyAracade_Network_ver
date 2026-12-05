@@ -10,6 +10,7 @@
 int main(int argc, char* argv[])
 {
     SetConsoleOutputCP(CP_UTF8);   // 닉네임(UTF-8)이 콘솔에 제대로 보이도록
+    EnableLogTimestamps();         // 12/3 로그 줄마다 시각
     std::srand(static_cast<unsigned>(std::time(nullptr)));   // GameWorld의 블록·아이템 배치가 판마다 달라지도록
     std::cout << "=== Crazy Arcade Online Server ===" << std::endl;
 
