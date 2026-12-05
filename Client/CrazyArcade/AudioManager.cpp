@@ -1,8 +1,30 @@
 ﻿#include "AudioManager.h"
 #include <windows.h>
+#include <algorithm>
+
+/* 수정 - 2026-12-05 */
+namespace {
+    int musicVolume = 100, effectVolume = 100;
+    bool muted = false;
+    void ApplyVolumes();
+}
+int Audio::MusicVolume() { return musicVolume; }
+int Audio::EffectVolume() { return effectVolume; }
+bool Audio::IsMuted() { return muted; }
+void Audio::SetMusicVolume(int percent) {
+    musicVolume = (std::max)(0, (std::min)(100, percent));
+    ApplyVolumes();
+}
+void Audio::SetEffectVolume(int percent) {
+    effectVolume = (std::max)(0, (std::min)(100, percent));
+    ApplyVolumes();
+}
+void Audio::SetMuted(bool value) { muted = value; ApplyVolumes(); }
+
 
 // FMOD가 없으면 소리 없이 빌드한다
 #ifndef HAS_FMOD
+namespace { void ApplyVolumes() {} }
 
 bool Audio::Initialize() {
     OutputDebugStringA("[audio] FMOD 없이 빌드됨: 소리 없이 실행합니다\n");
@@ -24,6 +46,12 @@ void Audio::Shutdown() {}
 namespace {
     FMOD::System* audioSystem = nullptr;
     FMOD::Channel* musicChannel = nullptr;
+    FMOD::ChannelGroup* musicGroup = nullptr;
+    FMOD::ChannelGroup* effectGroup = nullptr;
+    void ApplyVolumes() {
+        if (musicGroup) musicGroup->setVolume(muted ? 0.0f : musicVolume / 100.0f);
+        if (effectGroup) effectGroup->setVolume(muted ? 0.0f : effectVolume / 100.0f);
+    }
     std::map<std::string, FMOD::Sound*> sounds;
     std::string soundDirectory;
 
@@ -66,6 +94,12 @@ bool Audio::Initialize() {
         Shutdown();
         return false;
     }
+    if (!Check(audioSystem->createChannelGroup("Music", &musicGroup))
+        || !Check(audioSystem->createChannelGroup("Effects", &effectGroup))) {
+        Shutdown();
+        return false;
+    }
+    ApplyVolumes();
     // Load before gameplay so the first effect does not block a game update.
     for (const char* name : {"Bubble.wav", "Ballon.wav", "Acting.wav", "Die.wav", "Win.wav", "GameStart.wav"}) {
         if (!Load(name, false)) { Shutdown(); return false; }
@@ -78,14 +112,14 @@ bool Audio::Initialize() {
 
 void Audio::PlayEffect(const char* filename) {
     FMOD::Sound* sound = Load(filename, false);
-    if (sound) Check(audioSystem->playSound(sound, nullptr, false, nullptr));
+    if (sound) Check(audioSystem->playSound(sound, effectGroup, false, nullptr));
 }
 
 void Audio::PlayMusic(const char* filename) {
     FMOD::Sound* sound = Load(filename, true);
     if (!sound) return;
     StopMusic();
-    if (Check(audioSystem->playSound(sound, nullptr, true, &musicChannel))) {
+    if (Check(audioSystem->playSound(sound, musicGroup, true, &musicChannel))) {
         musicChannel->setPriority(0); // Keep music when effect channels are busy.
         musicChannel->setPaused(false);
     }
@@ -107,6 +141,9 @@ void Audio::Shutdown() {
         if (audioSystem->getMasterChannelGroup(&master) == FMOD_OK) master->stop();
         for (auto& entry : sounds) entry.second->release();
         sounds.clear();
+        if (musicGroup) musicGroup->release();
+        if (effectGroup) effectGroup->release();
+        musicGroup = effectGroup = nullptr;
         audioSystem->close();
         audioSystem->release();
         audioSystem = nullptr;
