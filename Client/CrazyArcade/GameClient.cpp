@@ -201,29 +201,42 @@ const std::vector<GameClient::ChatLine>& GameClient::Chat(ChatChannel channel)
     return (channel == ChatChannel::Lobby) ? sLobbyChat : sRoomChat;
 }
 
+// 12/5 (김형민) 서버로 보내고, 화면에는 서버가 돌려준 S2C_Chat이 왔을 때 찍는다 (OnChat)
+// → 보낸 사람과 받은 사람의 채팅 순서가 같다. 서버 없이 보는 로비 미리보기(F8)에서만 바로 찍는다
 void GameClient::SendChat(ChatChannel channel, const std::wstring& text)
 {
     if (text.empty() || text.size() > MAX_CHAT_CHARS) return;
-    if (sLobbyPreview) {
+    if (sLobbyPreview || !NetworkManager::IsConnected()) {
         AddChat(channel, sMyName + L" : " + text, RGB(255, 255, 255));
         return;
     }
-    if (sLoginState == LoginState::LoggedIn)
-        NetworkManager::SendChat(channel == ChatChannel::Lobby ? CHAT_LOBBY : CHAT_ROOM, text);
+    if (sLoginState != LoginState::LoggedIn) return;
+    // 받는 사람(로비 전원 / 같은 방)은 서버가 내 상태로 정하므로 channel은 보내지 않는다
+    int bytes = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string utf8(bytes, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), utf8.data(), bytes, nullptr, nullptr);
+    NetworkManager::SendChat(utf8);
 }
 
 void GameClient::OnChat(const S2C_Chat* p)
 {
     if (sLoginState != LoginState::LoggedIn) return;
+    const std::wstring message = Utf8NameToWide(p->message, sizeof(p->message));
+    if (message.empty()) return;
+
+    if (p->channel == CHAT_NOTICE) {   // 서버 안내 (도배 제한 등): 지금 보고 있는 채팅 칸에
+        AddChat(sJoinState == JoinState::Joined ? ChatChannel::Room : ChatChannel::Lobby, message, RGB(255, 150, 150));
+        return;
+    }
     if (p->channel != CHAT_LOBBY && p->channel != CHAT_ROOM) return;
     if (p->channel == CHAT_ROOM && sJoinState != JoinState::Joined) return;
-    const std::wstring name = Utf8NameToWide(p->sender, sizeof(p->sender));
-    const std::wstring message = Utf8NameToWide(p->message, sizeof(p->message));
-    if (name.empty() || message.empty()) return;
-    AddChat(p->channel == CHAT_LOBBY ? ChatChannel::Lobby : ChatChannel::Room,
-        name + L" : " + message, RGB(255, 255, 255));
+
+    const std::wstring name = Utf8NameToWide(p->name, sizeof(p->name));
+    const COLORREF color = (p->id == sMyId) ? RGB(255, 235, 140) : RGB(255, 255, 255);   // 내 말은 노란색
+    AddChat(p->channel == CHAT_LOBBY ? ChatChannel::Lobby : ChatChannel::Room, name + L" : " + message, color);
 }
 
+// 12/5 로비 접속자 목록
 void GameClient::OnOnlineUsers(const S2C_OnlineUsers* p)
 {
     if (sLoginState != LoginState::LoggedIn || p->count > MAX_USER) return;

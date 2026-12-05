@@ -30,7 +30,6 @@ namespace {
         switch (type) {
         case S2C_ECHO:              return sizeof(S2C_Echo);
         case S2C_LOGIN_RESULT:      return sizeof(S2C_LoginResult);
-        case S2C_CHAT:              return sizeof(S2C_Chat);
         case S2C_ONLINE_USERS:      return sizeof(S2C_OnlineUsers);
         case S2C_ROOM_LIST:         return sizeof(S2C_RoomList);
         case S2C_ROOM_ENTER_RESULT: return sizeof(S2C_RoomEnterResult);
@@ -48,6 +47,7 @@ namespace {
         case S2C_STAGE_STATE:       return sizeof(S2C_StageState);
         case S2C_TRAIN:             return sizeof(S2C_Train);
         case S2C_GAME_OVER:         return sizeof(S2C_GameOver);
+        case S2C_CHAT:              return sizeof(S2C_Chat);   // 12/5
         default:                    return 0;
         }
     }
@@ -254,17 +254,6 @@ void NetworkManager::SendRoomList()
     SendPacket(&p);
 }
 
-void NetworkManager::SendChat(CHAT_CHANNEL channel, const std::wstring& text)
-{
-    C2S_Chat p{};
-    p.size = sizeof(p);
-    p.type = C2S_CHAT;
-    p.channel = channel;
-    const int bytes = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
-        p.message, sizeof(p.message) - 1, nullptr, nullptr);
-    if (bytes > 0) SendPacket(&p);
-}
-
 void NetworkManager::SendJoinRoom(int roomId)
 {
     C2S_JoinRoom p = {};
@@ -335,6 +324,19 @@ void NetworkManager::SendAttack()
     SendPacket(&p);
 }
 
+// 12/5 (김형민) 받는 사람(로비 전원 / 같은 방)은 서버가 내 상태로 정한다
+void NetworkManager::SendChat(const std::string& messageUtf8)
+{
+    C2S_Chat p = {};
+    p.size = sizeof(p);
+    p.type = C2S_CHAT;
+    size_t len = std::min(messageUtf8.size(), sizeof(p.message) - 1);   // 끝 '\0' 자리는 남긴다
+    while (len > 0 && len < messageUtf8.size() && (static_cast<unsigned char>(messageUtf8[len]) & 0xC0) == 0x80)
+        --len;   // UTF-8 글자 중간에서 자르지 않게
+    memcpy(p.message, messageUtf8.data(), len);
+    SendPacket(&p);
+}
+
 bool NetworkManager::ProcessPacket(unsigned char* packet)
 {
     auto header = reinterpret_cast<PACKET_HEADER*>(packet);
@@ -359,10 +361,7 @@ bool NetworkManager::ProcessPacket(unsigned char* packet)
     case S2C_LOGIN_RESULT:
         GameClient::OnLoginResult(reinterpret_cast<S2C_LoginResult*>(packet));
         break;
-    case S2C_CHAT:
-        GameClient::OnChat(reinterpret_cast<S2C_Chat*>(packet));
-        break;
-    case S2C_ONLINE_USERS:
+    case S2C_ONLINE_USERS:   // 12/5 로비 접속자 목록
         GameClient::OnOnlineUsers(reinterpret_cast<S2C_OnlineUsers*>(packet));
         break;
     case S2C_ROOM_LIST:
@@ -416,6 +415,9 @@ bool NetworkManager::ProcessPacket(unsigned char* packet)
         break;
     case S2C_GAME_OVER:   // 11/24 (김형민)
         GameClient::OnGameOver(reinterpret_cast<S2C_GameOver*>(packet));
+        break;
+    case S2C_CHAT:        // 12/5 (김형민)
+        GameClient::OnChat(reinterpret_cast<S2C_Chat*>(packet));
         break;
     default: {
         char msg[64];

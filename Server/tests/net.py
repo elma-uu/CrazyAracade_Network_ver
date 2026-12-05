@@ -148,6 +148,7 @@ def player(name):
     t, b = recv_pkt(s)
     assert t == T["LOGIN_RESULT"] and b[0] == 1, name
     s.my_id, s.win, s.lose = struct.unpack_from("<iHH", b, 1)   # 11/30: 로그인할 때 받은 전적
+    wait_for(s, 32)   # 12/5: 로그인 직후 오는 로비 접속자 목록(S2C_OnlineUsers)까지 받는다
     return s
 
 
@@ -194,6 +195,7 @@ def summary(server=None):
 # ---------------------------------------------------------------- 게임 진행 (11/29부터)
 T.update(MOVE=19, ATTACK=20, ATTACK_R=21, EXPLODE=22, BLOCK_BREAK=23, ITEM_SPAWN=24, ITEM_GET=25,
          HIT=26, TRAIN=28)
+T.update(CHAT=30, CHAT_R=31)   # 12/5 채팅
 MAP_FOREST, MAP_CITY, MAP_ICE = 1, 2, 3
 IN_NONE, IN_UP, IN_DOWN, IN_LEFT, IN_RIGHT = range(5)
 OVER_NORMAL, HIT_BOMB, ITEM_CLOCK = 0, 0, 4

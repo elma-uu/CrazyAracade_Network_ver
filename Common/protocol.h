@@ -13,12 +13,12 @@ constexpr int   MAX_USER        = 32;    // 방 8개 × 4명
 constexpr int   MAX_ROOM        = 8;     // 방 1~8번 고정
 constexpr int   MAX_ROOM_PLAYER = 4;     // 한 방 최대 4명
 constexpr int   MAX_NAME_LEN    = 16;    // '\0' 포함 (UTF-8 15바이트까지)
-constexpr int   MAX_CHAT_CHARS  = 60;    // UTF-16 코드 단위
-constexpr int   MAX_CHAT_LEN    = MAX_CHAT_CHARS * 3 + 1;   // UTF-8과 끝의 '\0'
+constexpr int   MAX_CHAT_CHARS  = 60;    // 클라 입력 한 줄 최대 글자 (UTF-16 코드 단위)
 constexpr int   MAP_TILES       = 20;
 constexpr int   MAX_PACKET_SIZE = 1024;
 constexpr int   RECV_BUF_SIZE   = 4096;
 constexpr int   MAX_SEND_QUEUE  = 65536;
+constexpr int   MAX_CHAT_LEN    = 192;   // 12/5 채팅 한 줄, '\0' 포함 UTF-8 (클라 입력 60글자 × 3바이트 = 180)
 
 enum PACKET_TYPE : unsigned char {
     // 에코 · 로그인 · 로비 · 방
@@ -36,7 +36,10 @@ enum PACKET_TYPE : unsigned char {
     S2C_STAGE_STATE, S2C_TRAIN,
     // 게임 종료
     S2C_GAME_OVER,
-    C2S_CHAT, S2C_CHAT, S2C_ONLINE_USERS,
+    // 12/5 채팅 (계획서 밖 추가. 기존 번호가 바뀌지 않게 맨 뒤에)
+    C2S_CHAT, S2C_CHAT,
+    // 12/5 로비 접속자 목록
+    S2C_ONLINE_USERS,
 };
 
 enum MAP_ID : unsigned char { MAP_FOREST = 1, MAP_CITY, MAP_ICE };
@@ -54,7 +57,8 @@ enum ITEM_TYPE : unsigned char {
 };
 enum HIT_CAUSE : unsigned char { HIT_BOMB, HIT_TRAIN };
 enum OVER_REASON : unsigned char { OVER_NORMAL, OVER_OTHERS_LEFT };
-enum CHAT_CHANNEL : unsigned char { CHAT_LOBBY, CHAT_ROOM };
+// 12/5 채팅: 로비 전체 / 같은 방 / 서버 안내(보낸 사람에게만)
+enum CHAT_CHANNEL : unsigned char { CHAT_LOBBY, CHAT_ROOM, CHAT_NOTICE };
 
 #pragma pack(push, 1)
 struct PACKET_HEADER { unsigned short size; PACKET_TYPE type; };
@@ -80,17 +84,7 @@ struct S2C_LoginResult {
     int  id;
     unsigned short win, lose;
 };
-struct C2S_Chat {
-    unsigned short size; PACKET_TYPE type;
-    CHAT_CHANNEL channel;
-    char message[MAX_CHAT_LEN];
-};
-struct S2C_Chat {
-    unsigned short size; PACKET_TYPE type;
-    CHAT_CHANNEL channel;
-    char sender[MAX_NAME_LEN];
-    char message[MAX_CHAT_LEN];
-};
+// 12/5 로비 접속자 목록 (로그인한 사람 전원의 닉네임)
 struct S2C_OnlineUsers {
     unsigned short size; PACKET_TYPE type;
     unsigned char count;
@@ -241,6 +235,20 @@ struct S2C_GameOver {
     OVER_REASON    reason;
     unsigned short win, lose;  // 받는 사람의 바뀐 전적
 };
+
+// ---------- 12/5 채팅 (김형민) ----------
+// 받는 사람은 서버가 보낸 사람의 상태로 정한다: 로비면 로비 전원, 방이면 그 방 사람만 (자기 자신 포함)
+struct C2S_Chat {
+    unsigned short size; PACKET_TYPE type;
+    char message[MAX_CHAT_LEN];          // UTF-8, '\0'로 끝남
+};
+struct S2C_Chat {
+    unsigned short size; PACKET_TYPE type;
+    CHAT_CHANNEL channel;
+    int          id;                     // 보낸 사람 세션 ID (CHAT_NOTICE면 -1)
+    char         name[MAX_NAME_LEN];     // 보낸 사람 닉네임 (CHAT_NOTICE면 "")
+    char         message[MAX_CHAT_LEN];
+};
 #pragma pack(pop)
 
 // 패킷 종류별 정해진 크기 (모르는 종류면 0).
@@ -253,8 +261,6 @@ inline int GetPacketSize(unsigned char type)
     case S2C_ECHO:              return sizeof(S2C_Echo);
     case C2S_LOGIN:             return sizeof(C2S_Login);
     case S2C_LOGIN_RESULT:      return sizeof(S2C_LoginResult);
-    case C2S_CHAT:              return sizeof(C2S_Chat);
-    case S2C_CHAT:              return sizeof(S2C_Chat);
     case S2C_ONLINE_USERS:      return sizeof(S2C_OnlineUsers);
     case C2S_ROOM_LIST:         return sizeof(C2S_RoomList);
     case S2C_ROOM_LIST:         return sizeof(S2C_RoomList);
@@ -281,6 +287,8 @@ inline int GetPacketSize(unsigned char type)
     case S2C_STAGE_STATE:       return sizeof(S2C_StageState);
     case S2C_TRAIN:             return sizeof(S2C_Train);
     case S2C_GAME_OVER:         return sizeof(S2C_GameOver);
+    case C2S_CHAT:              return sizeof(C2S_Chat);
+    case S2C_CHAT:              return sizeof(S2C_Chat);
     default:                    return 0;
     }
 }
@@ -290,3 +298,4 @@ static_assert(sizeof(PACKET_HEADER) == 3, "header must be 3 bytes");
 static_assert(sizeof(S2C_MapInfo) == 804, "S2C_MapInfo must be 804 bytes");
 static_assert(sizeof(S2C_MapInfo) <= MAX_PACKET_SIZE, "packet too big");
 static_assert(sizeof(S2C_OnlineUsers) <= MAX_PACKET_SIZE, "online roster packet too big");
+static_assert(sizeof(S2C_Chat) <= MAX_PACKET_SIZE, "packet too big");

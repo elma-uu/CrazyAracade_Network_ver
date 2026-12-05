@@ -102,18 +102,20 @@ public:
     static bool IsInGame() { return sInGame; }
     static const GameStartInfo& GameStart() { return sGameStart; }
 
-    // 채팅
+    // 채팅 (12/5 서버 연동: 로비는 로비 전원, 방은 같은 방 사람에게)
     enum class ChatChannel { Lobby, Room };
     struct ChatLine { std::wstring text; COLORREF color; };
     static void AddChat(ChatChannel channel, const std::wstring& text, COLORREF color);
     static const std::vector<ChatLine>& Chat(ChatChannel channel);
     static void ClearChat(ChatChannel channel);
+    // 서버로 보낸다. 화면에는 서버가 돌려준 줄(OnChat)만 쌓는다. F8 미리보기·연결 전에는 내 화면에만
     static void SendChat(ChatChannel channel, const std::wstring& text);
     static const std::vector<std::wstring>& OnlineUsers() { return sOnlineUsers; }
 
     // 서버 패킷 처리
     static void OnEcho(const S2C_Echo* p);
     static void OnLoginResult(const S2C_LoginResult* p);
+    // 12/5 채팅: 서버가 돌려준 줄만 채팅 칸에 쌓는다 (내가 보낸 것도)
     static void OnChat(const S2C_Chat* p);
     static void OnOnlineUsers(const S2C_OnlineUsers* p);
     static void OnRoomList(const S2C_RoomList* p);

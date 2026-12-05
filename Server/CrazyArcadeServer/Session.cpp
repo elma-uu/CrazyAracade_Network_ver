@@ -16,11 +16,12 @@ void SESSION::Init(int id, SOCKET sock)
     m_slot = -1;
     m_prevRemain = 0;
     m_sendQueue.clear();
-    m_chatWindowStart = 0;
-    m_chatCount = 0;
     m_closeReason.clear();
     m_logWindowStart = 0;
     m_windowLogs = m_windowSkipped = m_skippedTotal = 0;
+    m_chatWindowStart = 0;
+    m_chatCount = 0;
+    m_chatWarned = false;
 }
 
 // 다음 접속자가 이 자리를 그대로 쓰므로, 이전 접속자의 흔적을 모두 지운다.
@@ -40,6 +41,9 @@ void SESSION::Reset()
     m_closeReason.clear();
     m_logWindowStart = 0;
     m_windowLogs = m_windowSkipped = m_skippedTotal = 0;
+    m_chatWindowStart = 0;
+    m_chatCount = 0;
+    m_chatWarned = false;
     m_state = ST_FREE;
 }
 
@@ -255,9 +259,6 @@ bool SESSION::ProcessPacket(unsigned char* packet)
     case C2S_LOGIN:
         OnLogin(reinterpret_cast<C2S_Login*>(packet));
         break;
-    case C2S_CHAT:
-        OnChat(reinterpret_cast<C2S_Chat*>(packet));
-        break;
     case C2S_ROOM_LIST:
         OnRoomList(reinterpret_cast<C2S_RoomList*>(packet));
         break;
@@ -284,6 +285,9 @@ bool SESSION::ProcessPacket(unsigned char* packet)
         break;
     case C2S_ATTACK:
         OnAttack(reinterpret_cast<C2S_Attack*>(packet));
+        break;
+    case C2S_CHAT:
+        OnChat(reinterpret_cast<C2S_Chat*>(packet));
         break;
     default:
         // 아직 처리하지 않는 패킷 → 로그만 남기고 무시
@@ -389,46 +393,6 @@ void BroadcastOnlineUsers()
     const auto p = MakeOnlineUsers();
     for (SESSION& s : g_sessions) {
         if (s.GetState() == ST_LOBBY) s.SendPacket(&p);
-    }
-}
-
-void SESSION::OnChat(const C2S_Chat* p)
-{
-    const bool lobby = p->channel == CHAT_LOBBY && m_state == ST_LOBBY;
-    const bool room = p->channel == CHAT_ROOM && m_state == ST_ROOM;
-    if (!lobby && !room) return;
-
-    const auto now = GetTickCount64();
-    if (now - m_chatWindowStart >= 1000) {
-        m_chatWindowStart = now;
-        m_chatCount = 0;
-    }
-    if (m_chatCount >= 8) return;
-
-    const size_t len = strnlen(p->message, sizeof(p->message));
-    if (len == 0 || len == sizeof(p->message)) return;
-    bool hasText = false;
-    for (size_t i = 0; i < len; ++i) {
-        const auto ch = static_cast<unsigned char>(p->message[i]);
-        if (ch < 0x20 || ch == 0x7F) return;
-        hasText |= ch != ' ';
-    }
-    if (!hasText) return;
-    const int chars = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, p->message,
-        static_cast<int>(len), nullptr, 0);
-    if (chars == 0 || chars > MAX_CHAT_CHARS) return;
-    ++m_chatCount;
-
-    S2C_Chat reply{};
-    reply.size = sizeof(reply);
-    reply.type = S2C_CHAT;
-    reply.channel = p->channel;
-    strcpy_s(reply.sender, m_name);
-    memcpy(reply.message, p->message, len);
-    for (SESSION& s : g_sessions) {
-        if ((lobby && s.GetState() == ST_LOBBY)
-            || (room && s.GetState() == ST_ROOM && s.GetRoomId() == m_roomId))
-            s.SendPacket(&reply);
     }
 }
 
@@ -624,6 +588,104 @@ void SESSION::OnAttack(const C2S_Attack* p)
 {
     if (m_state != ST_INGAME) return;   // IsAllowed가 이미 막지만 한 번 더
     g_roomManager.Get(m_roomId).PlaceBomb(m_slot, *p);
+}
+
+// ---------------------------------------------------------------- 12/5 채팅 (김형민)
+
+namespace {
+    constexpr unsigned long long kChatWindowMs  = 3000;   // 도배 제한 구간
+    constexpr int                kChatPerWindow = 5;      // 구간마다 보낼 수 있는 줄
+
+    // 올바른 UTF-8인지 (깨진 바이트를 다른 사람 화면에 그대로 퍼뜨리지 않게)
+    bool IsValidUtf8(const unsigned char* s, size_t len)
+    {
+        size_t i = 0;
+        while (i < len) {
+            const unsigned char c = s[i];
+            size_t extra;
+            if (c < 0x80) extra = 0;
+            else if (c >= 0xC2 && c <= 0xDF) extra = 1;
+            else if (c >= 0xE0 && c <= 0xEF) extra = 2;
+            else if (c >= 0xF0 && c <= 0xF4) extra = 3;
+            else return false;
+            if (extra > 0 && i + extra >= len) return false;   // 뒤따르는 바이트가 모자람
+            for (size_t k = 1; k <= extra; ++k)
+                if ((s[i + k] & 0xC0) != 0x80) return false;
+            i += extra + 1;
+        }
+        return true;
+    }
+
+    void SendNotice(SESSION& to, const char* text)
+    {
+        S2C_Chat n{};
+        n.size    = sizeof(n);
+        n.type    = S2C_CHAT;
+        n.channel = CHAT_NOTICE;
+        n.id      = -1;
+        strncpy_s(n.message, text, _TRUNCATE);
+        to.SendPacket(&n);
+    }
+}
+
+// 받는 사람은 보낸 사람의 지금 상태로 정한다: 로비 → 로비 전원, 방(대기 중) → 그 방 사람 (자기 자신 포함)
+// 보낸 사람 화면에도 서버가 돌려준 것만 찍으므로 모든 화면의 채팅 순서가 같다
+void SESSION::OnChat(const C2S_Chat* p)
+{
+    if (m_state != ST_LOBBY && m_state != ST_ROOM) return;   // IsAllowed가 이미 막지만 한 번 더
+
+    // 1) 도배 제한: 3초에 5줄. 넘치면 버리고, 구간마다 한 번만 본인에게 안내
+    const unsigned long long now = GetTickCount64();
+    if (now - m_chatWindowStart >= kChatWindowMs) {
+        m_chatWindowStart = now;
+        m_chatCount = 0;
+        m_chatWarned = false;
+    }
+    if (m_chatCount >= kChatPerWindow) {
+        if (!m_chatWarned) {
+            m_chatWarned = true;
+            SendNotice(*this, u8"채팅을 너무 빨리 보내고 있어요. 잠시 뒤에 다시 보내 주세요.");
+        }
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] chat dropped (too fast)" << std::endl;
+        return;
+    }
+
+    // 2) 문자열 정리: '\0'이 없으면 잘라서 끝을 만들고, 깨진 UTF-8은 버린다.
+    //    제어 문자(줄바꿈 등)는 공백으로, 앞뒤 공백은 지운다. 남는 것이 없으면 보내지 않는다
+    S2C_Chat out{};
+    out.size = sizeof(out);
+    out.type = S2C_CHAT;
+    out.id   = m_id;
+    std::memcpy(out.name, m_name, sizeof(out.name));
+    std::memcpy(out.message, p->message, sizeof(out.message));
+    out.message[MAX_CHAT_LEN - 1] = '\0';
+    size_t len = std::strlen(out.message);
+    if (!IsValidUtf8(reinterpret_cast<const unsigned char*>(out.message), len)) {
+        if (AllowNoisyLog()) std::cout << "[" << m_id << "] chat ignored: invalid UTF-8" << std::endl;
+        return;
+    }
+    for (size_t i = 0; i < len; ++i)
+        if (static_cast<unsigned char>(out.message[i]) < 0x20 || out.message[i] == 0x7F) out.message[i] = ' ';
+    size_t begin = 0;
+    while (begin < len && out.message[begin] == ' ') ++begin;
+    while (len > begin && out.message[len - 1] == ' ') --len;
+    if (len == begin) return;   // 빈 줄
+    std::memmove(out.message, out.message + begin, len - begin);
+    std::memset(out.message + (len - begin), 0, MAX_CHAT_LEN - (len - begin));
+    ++m_chatCount;
+
+    // 3) 보내기
+    if (m_state == ST_LOBBY) {
+        out.channel = CHAT_LOBBY;
+        for (SESSION& s : g_sessions)
+            if (s.GetState() == ST_LOBBY) s.SendPacket(&out);
+    } else {
+        out.channel = CHAT_ROOM;
+        g_roomManager.Get(m_roomId).Broadcast(&out);
+    }
+    if (AllowNoisyLog())
+        std::cout << "[" << m_id << "] chat " << (m_state == ST_LOBBY ? "lobby" : "room " + std::to_string(m_roomId))
+                  << ": " << out.message << std::endl;
 }
 
 void SESSION::SendRoomEnterResult(bool success, int roomId, int slot, unsigned char failReason)
