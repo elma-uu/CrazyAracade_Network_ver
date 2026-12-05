@@ -14,6 +14,7 @@ public:
 
     void FixedUpdate() override;
     void Render(HDC hdc) const override;
+    // 터지기 전 물풍선 (오프라인 Bomb와 온라인 물풍선이 같이 쓴다)
     static void RenderFuse(HDC hdc, int row, int col, int frame, int color);
 
     // 이번 스텝에 터졌는지 (FixedUpdate 직후 한 번만 true)
@@ -34,7 +35,7 @@ private:
     TileMap& mMap;
     const int mRow, mCol;
     const int mRange;
-    const int mColor;
+    const int mColor;   // 물풍선 색 (StageScene이 정한 값)
     State mState = State::Fuse;
     int mTimerMs;
     bool mJustExploded = false;

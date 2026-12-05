@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "Common.h"
 #include "protocol.h"
+#include <deque>
 
 // 서버 패킷을 받아 클라 상태에 반영한다
 class GameClient {
@@ -110,6 +111,7 @@ public:
     static void ClearChat(ChatChannel channel);
     // 서버로 보낸다. 화면에는 서버가 돌려준 줄(OnChat)만 쌓는다. F8 미리보기·연결 전에는 내 화면에만
     static void SendChat(ChatChannel channel, const std::wstring& text);
+    // 12/5 (김동연) 로그인한 사람 전원의 닉네임 (로비 접속자 목록)
     static const std::vector<std::wstring>& OnlineUsers() { return sOnlineUsers; }
 
     // 서버 패킷 처리
@@ -143,7 +145,7 @@ public:
         float speed = 1.0f;
     };
     static void OnMove(const S2C_Move* p);
-    // 새 이동이 있으면 꺼내 준다
+    // 받은 순서대로 하나씩 꺼내 준다 (12/5: 한 프레임에 여러 개 와도 버리지 않는다)
     static bool TakeMove(int slot, MoveView& out);
 
     // 스테이지 상태 (사과·사과상자·하트·시간·생존)
@@ -198,8 +200,7 @@ private:
     static bool sInGame;
     static GameStartInfo sGameStart;
 
-    static MoveView sMoves[MAX_ROOM_PLAYER];
-    static bool sHasMove[MAX_ROOM_PLAYER];
+    static std::deque<MoveView> sMoves[MAX_ROOM_PLAYER];
 
     static StageView sStage[MAX_ROOM_PLAYER];
     static bool sHasStage;

@@ -254,7 +254,10 @@ int main()
     }
 
     // MOVE-11 모서리 보정: 옆으로 0.25칸 걸친 채 아래로 누르면, 열린 칸 쪽으로 미끄러져 들어감
-    // MOVE-12 0.3칸보다 많이 걸쳐 있으면 미끄러지지 않고 멈춤
+    // MOVE-12 (12/5 김동연 수정) 0.375칸 걸쳐 있어도 열린 줄이 0.7칸 안이면 미끄러져 들어감
+    //         예전(0.3)에는 그 자리에 멈춰서 골목 앞에서 키가 씹힌 것처럼 느껴졌다
+    // MOVE-12b 가까운 줄은 막혔고 먼 줄(0.625칸)만 열려 있어도 그쪽으로 들어감
+    // MOVE-12c 열린 줄까지 0.7칸보다 멀면(몸이 0.3칸 미만으로 걸침) 멈춤
     {
         ClearMap();
         blocked[1][2] = true;               // (1,0) 아래: 1열은 열림, 2열은 막힘
@@ -272,7 +275,27 @@ int main()
         Steps(m2, 3, onMove);               // 1.375 (0.375칸 걸침)
         m2.SetInput(0, IN_DOWN);
         Steps(m2, 20, onMove);
-        check("MOVE-12", m2.Get(0).px == 1.375f && m2.Get(0).py == 0.0f);
+        check("MOVE-12", m2.Get(0).px == 1.0f && m2.Get(0).py > 1.0f);
+
+        // 1열은 막히고 2열만 열림, x = 1.375 → 2열까지 0.625칸
+        ClearMap();
+        blocked[1][1] = true;
+        PlayerMovement m3;
+        m3.Spawn(0, 7, 1, 0);
+        m3.SetInput(0, IN_RIGHT);
+        Steps(m3, 3, onMove);               // 1.375
+        m3.SetInput(0, IN_DOWN);
+        Steps(m3, 20, onMove);
+        check("MOVE-12b", m3.Get(0).px == 2.0f && m3.Get(0).py > 1.0f);
+
+        // 2열만 열림, x = 1.25 → 2열까지 0.75칸 (몸이 0.25칸만 걸침)
+        PlayerMovement m4;
+        m4.Spawn(0, 7, 1, 0);
+        m4.SetInput(0, IN_RIGHT);
+        Steps(m4, 2, onMove);               // 1.25
+        m4.SetInput(0, IN_DOWN);
+        Steps(m4, 20, onMove);
+        check("MOVE-12c", m4.Get(0).px == 1.25f && m4.Get(0).py == 0.0f);
     }
 
     // MOVE-13 물풍선: 서 있던 물풍선 칸에서는 빠져나갈 수 있고, 다 빠져나간 뒤에는 다시 못 들어감

@@ -73,8 +73,33 @@ else:
 # --- 4. 블록 앞에서는 딱 붙어 멈춤 ---
 i2 = hold_until(fa, IN_RIGHT, 9)          # (2,0) 블록 → 9까지는 못 감, 2초 동안 누름
 ms = moves_of(fa, fa.id, i2)
+# 3번에서 손을 늦게 떼 이미 1.0에 붙어 있었으면 S2C_Move가 하나도 안 온다 (그것도 통과)
+xs4 = [m["x"] for m in ms] or [x2]
 check("walking into the block at (2,0) -> stops touching it at x = 1.0 exactly",
-      ms and max(m["x"] for m in ms) == 1.0 and ms[-1]["x"] == 1.0, str([m["x"] for m in ms][-3:]))
+      max(xs4) == 1.0 and xs4[-1] == 1.0, str(xs4[-3:]))
+
+# --- 5. (12/5 김동연) 골목 앞에서 조금 일찍 꺾어도 들어간다 ---
+#   숲 시작 근처: (0,1)은 블록, (1,1)은 빈 칸. 오른쪽으로 0.375칸 간 뒤 아래를 누르면
+#   예전(모서리 보정 0.3칸)에는 그 자리에 멈춰서 키가 씹힌 것처럼 보였다. 이제 1열로 밀려 내려간다
+(ca, cb), ok2 = setup(["cornerA", "cornerB"], 2, MAP_FOREST)
+time.sleep(0.2)
+i3 = ca.mark()
+ca.send(T["INPUT"], bytes([IN_RIGHT]))
+end = time.time() + 1
+while time.time() < end:
+    ms = moves_of(ca, ca.id, i3)
+    if ms and ms[-1]["x"] >= 0.375:
+        break
+    time.sleep(0.001)
+ca.send(T["INPUT"], bytes([IN_DOWN]))
+time.sleep(0.4)
+ca.send(T["INPUT"], bytes([IN_NONE]))
+time.sleep(0.15)
+ms = moves_of(ca, ca.id, i3)
+xs_before = [m["x"] for m in ms if m["y"] == 0]
+end_pos = (ms[-1]["x"], ms[-1]["y"]) if ms else None
+check("press DOWN 0.375+ tile before the opening at column 1 -> slides into it and goes down",
+      ok2 and end_pos and end_pos[0] == 1.0 and end_pos[1] > 0.5, f"{end_pos}, x before turning {xs_before[-1:]}")
 
 srv.stop()
 raise SystemExit(summary(srv))

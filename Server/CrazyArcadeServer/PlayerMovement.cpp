@@ -7,7 +7,9 @@ namespace {
 
     // 12/5 실수 좌표 이동 (클라 Player.cpp의 오프라인 이동과 같은 값)
     const float kEdgeEps    = 0.0001f;
-    const float kSlideRange = 0.3f;   // 이만큼 이내로 걸쳐 있으면 모서리 보정
+    // 12/5 (김동연) 0.3 → 0.7: 열린 길에 몸이 0.3칸 이상 걸쳐 있으면 그 길로 밀어 넣는다
+    //   (0.3이면 골목 앞에서 조금만 일찍 눌러도 그 자리에 멈춰서 키가 씹힌 것처럼 느껴졌다)
+    const float kSlideRange = 0.7f;
     const float kSlideSpeed = 1.0f;   // 미끄러지는 빠르기 (걷는 속도에 곱함)
 
     // 위치 p(칸 가운데 = 정수)의 몸(한 칸 크기)이 걸치는 첫 칸·마지막 칸
@@ -20,6 +22,21 @@ namespace {
     {
         if (cur < target) return (cur + step > target) ? target : cur + step;
         return (cur - step < target) ? target : cur - step;
+    }
+
+    // 옆 축 위치 side에서 몸이 걸친 두 줄(floor, floor+1) 중 미끄러져 들어갈 줄. 없으면 kNoLane
+    constexpr int kNoLane = -1000;
+    template <class Open>
+    int SlideLane(float side, float range, Open laneOpen)
+    {
+        const int   lo = static_cast<int>(std::floor(side));
+        const float toLo = side - lo, toHi = (lo + 1) - side;
+        if (toLo == 0.0f) return kNoLane;   // 칸에 딱 맞게 서 있으면 보정할 것이 없다
+        const int first  = (toLo <= toHi) ? lo : lo + 1;   // 가까운 줄부터
+        const int second = (toLo <= toHi) ? lo + 1 : lo;
+        if (std::fabs(side - first) <= range && laneOpen(first)) return first;
+        if (std::fabs(side - second) <= range && laneOpen(second)) return second;
+        return kNoLane;
     }
 }
 
@@ -116,11 +133,11 @@ void PlayerMovement::MoveOne(ServerPlayer& p, unsigned char dir, float distance,
         if (sign > 0 && target > limit) target = (limit > main) ? limit : main;
         if (sign < 0 && target < limit) target = (limit < main) ? limit : main;
 
-        // 모서리 보정: 옆으로 조금만 걸쳐 있고, 가까운 칸 쪽 앞이 열려 있으면 그쪽으로 미끄러진다
-        const int   nearSide = Nearest(side);
-        const float offset = std::fabs(side - nearSide);
-        if (offset > 0.0f && offset <= kSlideRange && open(from, ahead, nearSide))
-            side = MoveToward(side, static_cast<float>(nearSide), distance * kSlideSpeed);
+        // 모서리 보정: 몸이 걸친 두 줄 중 앞이 열린 줄이 kSlideRange 안에 있으면 그쪽으로 미끄러진다
+        //   (둘 다 열려 있으면 가까운 쪽)
+        const int lane = SlideLane(side, kSlideRange, [&](int s) { return open(from, ahead, s); });
+        if (lane != kNoLane)
+            side = MoveToward(side, static_cast<float>(lane), distance * kSlideSpeed);
     }
     main = target;
 }

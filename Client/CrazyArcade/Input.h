@@ -29,9 +29,11 @@ public:
     static void OnCharMessage(wchar_t ch);
     // 이번 프레임에 들어온 글자
     static const std::wstring& GetTypedText() { return sTypedText; }
+    // 12/5 (김동연) 한글 조합: 조합 중인 글자는 입력칸에 미리 보여 주고, 완성되면 글자로 넘긴다
     static void OnImeComposition(LPARAM flags);
     static void OnImeEndComposition();
     static const std::wstring& CompositionText() { return sCompositionText; }
+    // 버튼·다른 칸을 누를 때 조합 중인 글자를 확정해 이번 프레임 글자에 넣는다
     static void CompleteComposition();
     // 입력칸 있는 화면에서만 IME를 켠다
     static void SetTextInputEnabled(bool enabled);
@@ -43,6 +45,6 @@ private:
     static POINT sMousePos;
     static std::wstring sPendingText;   // 프레임 사이에 WM_CHAR로 쌓인 글자
     static std::wstring sTypedText;     // 이번 프레임에 보여 줄 글자
-    static std::wstring sCompositionText;
+    static std::wstring sCompositionText;   // 아직 조합 중인 한글
     static bool sTextInputEnabled;
 };

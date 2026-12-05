@@ -68,6 +68,7 @@ public:
     static void LoadAll(HINSTANCE hInst);
     static void UnloadAll();
     static HBITMAP Get(BitmapID id) { return sBitmaps[static_cast<int>(id)]; }
+    // 색깔별 물풍선 그림 (12/5). 범위 밖이면 기본 그림
     static HBITMAP GetBombSprite(int color);
 
 private:

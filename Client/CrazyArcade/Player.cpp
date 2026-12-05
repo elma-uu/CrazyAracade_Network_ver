@@ -19,8 +19,8 @@ namespace {
     int LastTile(float hi)  { return static_cast<int>(std::floor(hi - kEdgeEps)); }
 
     // ---- 모서리 보정 ----
-    // 0.0 = 보정 없음, 0.2 = 8px 이내만, 0.5 = 걸쳐 있으면 거의 항상
-    constexpr float kSlideRange = 0.3f;
+    // 열린 줄까지 이 거리 이내면 그 줄로 밀어 넣는다 (0.7 = 열린 줄에 몸이 0.3칸 이상 걸침). 서버와 같은 값
+    constexpr float kSlideRange = 0.7f;
     // 미끄러지는 빠르기 (이동 속도에 곱하는 값). 1.0 = 걷는 속도와 같음, 0.5 = 절반
     constexpr float kSlideSpeed = 1.0f;
 
@@ -209,13 +209,18 @@ bool Player::Move(Dir dir, float distance)
 
 void Player::Slide(bool horizontal, int ahead, float& side, float distance)
 {
-    const int footSide = FootTile(side);
-    const float offset = std::fabs(side - footSide);
-    if (offset == 0.0f || offset > kSlideRange) return;
-
-    if (!IsAreaOpen(horizontal, ahead, ahead, footSide, footSide)) return;
-
-    side = MoveToward(side, static_cast<float>(footSide), distance * kSlideSpeed);
+    // 몸이 걸친 두 줄 중 앞이 열린 줄이 kSlideRange 안에 있으면 그쪽으로 (둘 다면 가까운 쪽). 서버와 같은 규칙
+    const int lo = static_cast<int>(std::floor(side));
+    const float toLo = side - lo;
+    if (toLo == 0.0f) return;
+    const int nearLane = (toLo <= 0.5f) ? lo : lo + 1;
+    const int lanes[2] = { nearLane, (nearLane == lo) ? lo + 1 : lo };
+    for (int lane : lanes) {
+        if (std::fabs(side - lane) > kSlideRange) continue;
+        if (!IsAreaOpen(horizontal, ahead, ahead, lane, lane)) continue;
+        side = MoveToward(side, static_cast<float>(lane), distance * kSlideSpeed);
+        return;
+    }
 }
 
 // 서버가 알려 준 위치 (12/5 실수 좌표)

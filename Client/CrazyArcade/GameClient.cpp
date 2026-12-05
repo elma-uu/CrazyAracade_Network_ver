@@ -24,8 +24,7 @@ int GameClient::sMySlot = -1;
 bool GameClient::sInGame = false;
 GameClient::GameStartInfo GameClient::sGameStart;
 GameClient::GameOverInfo GameClient::sGameOver;
-GameClient::MoveView GameClient::sMoves[MAX_ROOM_PLAYER];
-bool GameClient::sHasMove[MAX_ROOM_PLAYER] = {};
+std::deque<GameClient::MoveView> GameClient::sMoves[MAX_ROOM_PLAYER];
 GameClient::StageView GameClient::sStage[MAX_ROOM_PLAYER];
 bool GameClient::sHasStage = false;
 std::vector<GameClient::ChatLine> GameClient::sLobbyChat;
@@ -425,7 +424,7 @@ void GameClient::OnGameStart(const S2C_GameStart* p)
     sMySlot = p->mySlot;
     sInGame = true;
     for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
-        sHasMove[i] = false;   // 지난 판 이동이 남지 않게
+        sMoves[i].clear();   // 지난 판 이동이 남지 않게
         sStage[i] = StageView();
     }
     sHasStage = false;
@@ -452,19 +451,21 @@ void GameClient::OnMove(const S2C_Move* p)
         if (sGameStart.players[i].exist && sGameStart.players[i].id == p->id) slot = i;
     if (slot == -1) return;   // 모르는 사람
 
-    MoveView& m = sMoves[slot];
+    MoveView m;
     m.x = p->x;
     m.y = p->y;
     m.dir = p->dir;
     m.speed = p->speed;
-    sHasMove[slot] = true;   // 여러 개 오면 마지막 것만 쓴다
+    // NetInterp가 받은 위치를 차례로 지나가므로 모두 넘긴다. 게임 화면이 아직 안 꺼내 가면 오래된 것부터 버린다
+    if (sMoves[slot].size() >= 256) sMoves[slot].pop_front();
+    sMoves[slot].push_back(m);
 }
 
 bool GameClient::TakeMove(int slot, MoveView& out)
 {
-    if (slot < 0 || slot >= MAX_ROOM_PLAYER || !sHasMove[slot]) return false;
-    out = sMoves[slot];
-    sHasMove[slot] = false;
+    if (slot < 0 || slot >= MAX_ROOM_PLAYER || sMoves[slot].empty()) return false;
+    out = sMoves[slot].front();
+    sMoves[slot].pop_front();
     return true;
 }
 
@@ -492,7 +493,7 @@ void GameClient::FinishGame()
     sGameStart = GameStartInfo{};
     sGameOver = GameOverInfo{};
     for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
-        sHasMove[i] = false;
+        sMoves[i].clear();
         sStage[i] = StageView();
     }
     sHasStage = false;

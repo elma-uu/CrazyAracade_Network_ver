@@ -369,13 +369,16 @@ void SESSION::OnLogin(const C2S_Login* p)
     memcpy(m_name, p->name, MAX_NAME_LEN);   // CheckName에서 '\0'이 있는 것을 확인함
     m_state = ST_LOBBY;
     SendLoginResult(true);
-    BroadcastOnlineUsers();
+    BroadcastOnlineUsers();   // 12/5 (김동연) 나를 포함한 접속자 목록을 로비 전원에게
     const RECORD r = g_recordDB.Get(m_name);
     std::cout << "[" << m_id << "] login ok: " << m_name << " (" << r.win << "W " << r.lose
               << "L) -> lobby" << std::endl;
 }
 
+// ---------------------------------------------------------------- 12/5 로비 접속자 목록 (김동연)
+
 namespace {
+    // 로그인한 사람 전원(로비·방·게임 중)의 닉네임
     S2C_OnlineUsers MakeOnlineUsers()
     {
         S2C_OnlineUsers p{};
@@ -501,7 +504,7 @@ void SESSION::OnLeaveRoom(const C2S_LeaveRoom*)
     m_roomId = -1;
     m_slot   = -1;
     m_state  = ST_LOBBY;
-    const auto online = MakeOnlineUsers();
+    const auto online = MakeOnlineUsers();   // 방에 있던 동안 바뀌었을 수 있으니 로비로 돌아올 때 한 번
     SendPacket(&online);
     std::cout << "[" << m_id << "] left room " << roomId << " -> lobby" << std::endl;
 

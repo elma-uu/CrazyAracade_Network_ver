@@ -80,6 +80,7 @@ void ResourceManager::LoadAll(HINSTANCE hInst)
             : LoadBitmap(hInst, MAKEINTRESOURCE(e.resource));
     }
 
+    // 12/5 (김동연) 물풍선 색: 기본 물풍선 그림의 색상만 돌려서 캐릭터 색마다 한 장씩 만든다
     constexpr double hueShifts[GameData::ColorCount] = { 110, 140, 170, 230, 260, 320, 20 };
     for (int color = 0; color < GameData::ColorCount; ++color)
         sBombSprites[color] = Gfx::CreateHueShiftedCopy(Get(BitmapID::BombSet), hueShifts[color], 180, 290);

@@ -9,6 +9,7 @@
 using namespace Ui;
 
 namespace {
+    // 12/5 (김동연) 접속자 목록: 한 쪽에 8명, ◀ ▶로 넘긴다
     constexpr int kOnlinePageSize = 8;
     const RECT kOnlinePrevious = Box(681, 237, 22, 19);
     const RECT kOnlineNext = Box(741, 237, 22, 19);

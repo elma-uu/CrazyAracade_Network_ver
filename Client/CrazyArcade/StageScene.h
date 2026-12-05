@@ -98,11 +98,12 @@ private:
     void RenderCommonHud(HDC hdc) const;
     void RenderResult(HDC hdc) const;
 
+    // 12/5 (김동연) 자리별 물풍선 색. 캐릭터 색을 따르고, 같은 색이 겹치면 남은 색을 준다
     std::array<int, MaxPlayers> mBalloonColors;
     std::vector<std::unique_ptr<Bomb>> mBombs;
     struct NetworkBomb : S2C_Attack {
         NetworkBomb(const S2C_Attack& packet, int color) : S2C_Attack(packet), color(color) {}
-        int color;
+        int color;   // 놓은 사람의 물풍선 색
         bool exploding = false;
         float remaining = 0.5f;
         unsigned char up = 0, down = 0, left = 0, right = 0;
