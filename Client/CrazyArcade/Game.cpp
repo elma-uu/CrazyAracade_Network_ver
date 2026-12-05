@@ -171,6 +171,15 @@ LRESULT CALLBACK Game::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam
     case WM_CHAR:
         Input::OnCharMessage(static_cast<wchar_t>(wParam));
         break;
+    case WM_IME_SETCONTEXT:
+        lParam &= ~static_cast<LPARAM>(ISC_SHOWUICOMPOSITIONWINDOW);
+        break;
+    case WM_IME_COMPOSITION:
+        Input::OnImeComposition(lParam);
+        return 0;
+    case WM_IME_ENDCOMPOSITION:
+        Input::OnImeEndComposition();
+        break;
     case WM_KILLFOCUS:
         Input::Clear();
         break;

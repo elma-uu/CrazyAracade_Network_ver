@@ -4,22 +4,30 @@
 #include "Gfx.h"
 #include "NetworkManager.h"
 #include "GameClient.h"
+#include "AudioManager.h"
+#include "Game.h"
 
 namespace {
-    // 입력칸 위치
-    constexpr int kBoxX = 560;
-    constexpr int kBoxW = 420;
-    constexpr int kBoxH = 46;
-    const int kBoxY[2] = { 380, 460 };
-    const wchar_t* kLabels[2] = { L"닉네임", L"서버 IP" };
+    // Back_Login.bmp의 800×600 좌표
+    constexpr RECT kPanel{ 249, 402, 551, 544 };
+    constexpr RECT kStartButton{ 146, 416, 234, 530 };
+    constexpr RECT kExitButton{ 565, 416, 655, 530 };
+    constexpr RECT kLocalButton{ 315, 559, 482, 591 };
+    constexpr RECT kLocalLabel{ 321, 562, 476, 586 };
+    constexpr RECT kFields[]{ { 331, 438, 535, 465 }, { 331, 473, 535, 500 } };
+    constexpr const wchar_t* kLabels[]{ L"닉네임", L"서버 IP" };
+    constexpr COLORREF kPanelColor = RGB(18, 38, 63);
+    constexpr COLORREF kErrorColor = RGB(255, 154, 144);
 
     constexpr int kMaxNameBytes = MAX_NAME_LEN - 1;   // UTF-8 기준, '\0' 자리 제외
     constexpr size_t kMaxIpChars = 15;                // "255.255.255.255"
     constexpr ULONGLONG kLoginTimeoutMs = 5000;       // 로그인 응답 대기 시간
 
-    RECT BoxRect(int field)
+    void Fill(HDC hdc, const RECT& rect, COLORREF color)
     {
-        return { kBoxX, kBoxY[field], kBoxX + kBoxW, kBoxY[field] + kBoxH };
+        HBRUSH brush = CreateSolidBrush(color);
+        FillRect(hdc, &rect, brush);
+        DeleteObject(brush);
     }
 
     int Utf8Bytes(const std::wstring& text)
@@ -44,17 +52,26 @@ void LoginScene::OnExit()
 
 void LoginScene::Update(float)
 {
-    // 로그인 전에 나가면 접속도 끊는다
-    if (Input::GetKeyDown(VK_ESCAPE)) {
+    const bool clicked = Input::GetKeyDown(VK_LBUTTON) && Input::IsMouseInClient();
+    const POINT mouse = Ui::ToCanvas(Input::GetMousePosition());
+    if (clicked && PtInRect(&kExitButton, mouse)) {
+        Game::Quit();
+        return;
+    }
+
+    if (Input::GetKeyDown(VK_ESCAPE) && (mConnectPending || mConnected)) {
         NetworkManager::Disconnect();
         GameClient::ResetLogin();
-        SceneManager::ChangeScene(SceneType::Title);
+        mConnectPending = false;
+        mConnected = false;
+        mMessage.clear();
         return;
     }
     // 기존 2인 모드
-    if (Input::GetKeyDown(VK_F9)) {
+    if (Input::GetKeyDown(VK_F9) || (clicked && PtInRect(&kLocalButton, mouse))) {
         NetworkManager::Disconnect();
         GameClient::ResetLogin();
+        Audio::PlayMusic("Menu.wav");
         SceneManager::ChangeScene(SceneType::Select);
         return;
     }
@@ -63,6 +80,7 @@ void LoginScene::Update(float)
         NetworkManager::Disconnect();
         GameClient::ResetLogin();
         GameClient::StartLobbyPreview();
+        Audio::PlayMusic("Menu.wav");
         SceneManager::ChangeScene(SceneType::Lobby);
         return;
     }
@@ -76,17 +94,22 @@ void LoginScene::Update(float)
         if (mConnected) return;   // 로그인 응답을 기다리는 동안은 입력을 막는다
     }
 
-    HandleClick();
+    if (clicked) {
+        if (PtInRect(&kStartButton, mouse) || PtInRect(&kFields[1 - mFocus], mouse))
+            Input::CompleteComposition();
+    }
     HandleTyping();
+    if (clicked && !mConnectPending) HandleClick(mouse);
 }
 
-void LoginScene::HandleClick()
+void LoginScene::HandleClick(POINT mouse)
 {
-    if (!Input::GetKeyDown(VK_LBUTTON)) return;
-    POINT mouse = Input::GetMousePosition();
+    if (PtInRect(&kStartButton, mouse)) {
+        Submit();
+        return;
+    }
     for (int field = 0; field < FieldCount; ++field) {
-        RECT rc = BoxRect(field);
-        if (PtInRect(&rc, mouse)) mFocus = field;
+        if (PtInRect(&kFields[field], mouse)) mFocus = field;
     }
 }
 
@@ -118,6 +141,7 @@ void LoginScene::TypeChar(wchar_t ch)
         return;
     }
 
+    mMessageColor = kErrorColor;
     // 전적 파일이 공백으로 나뉘어서 공백은 막는다
     if (ch == L' ') {
         mMessage = L"닉네임에는 공백을 쓸 수 없습니다";
@@ -132,11 +156,11 @@ void LoginScene::TypeChar(wchar_t ch)
     }
     mName.push_back(ch);
     mMessage.clear();
-    mMessageColor = RGB(255, 120, 120);
 }
 
 void LoginScene::Submit()
 {
+    mMessageColor = kErrorColor;
     if (mName.empty()) {
         mFocus = FieldName;
         mMessage = L"닉네임을 입력하세요";
@@ -155,7 +179,7 @@ void LoginScene::Submit()
 void LoginScene::ConnectToServer()
 {
     mConnectPending = false;
-    mMessageColor = RGB(255, 120, 120);
+    mMessageColor = kErrorColor;
 
     std::string ip;   // 숫자와 점만 입력받으므로 ASCII 그대로 옮긴다
     for (wchar_t ch : mIp) ip.push_back(static_cast<char>(ch));
@@ -178,7 +202,7 @@ void LoginScene::UpdateLoginWait()
         GameClient::ResetLogin();
         mConnected = false;
         mMessage = message;
-        mMessageColor = RGB(255, 120, 120);
+        mMessageColor = kErrorColor;
     };
 
     if (!NetworkManager::IsConnected()) {   // 로그인 응답 전에 끊김
@@ -188,6 +212,7 @@ void LoginScene::UpdateLoginWait()
 
     switch (GameClient::GetLoginState()) {
     case GameClient::LoginState::LoggedIn:
+        Audio::PlayMusic("Menu.wav");
         SceneManager::ChangeScene(SceneType::Lobby);
         break;
     case GameClient::LoginState::Failed:
@@ -206,34 +231,37 @@ void LoginScene::UpdateLoginWait()
 
 void LoginScene::Render(HDC hdc)
 {
-    Gfx::DrawOpaque(hdc, BitmapID::Login, 0, 0, Config::ScreenWidth, Config::ScreenHeight, 0, 0, 800, 600);
-    Gfx::DrawDarkOverlay(hdc, Config::ScreenWidth, Config::ScreenHeight);
+    HDC canvas = mCanvas.Begin(hdc);
+    Gfx::DrawOpaque(canvas, BitmapID::Login, 0, 0, Ui::CanvasW, Ui::CanvasH, 0, 0, Ui::CanvasW, Ui::CanvasH);
 
-    Gfx::DrawOutlinedText(hdc, 680, 260, L"로그인");
+    Fill(canvas, kPanel, kPanelColor);
+    Gfx::DrawPixelText(canvas, { 260, 406, 540, 433 }, L"온라인 로그인", Ui::Yellow, Gfx::Align::Center, 18);
 
-    const bool caretOn = (GetTickCount64() / 500) % 2 == 0;
+    const bool caretOn = !mConnected && !mConnectPending && (GetTickCount64() / 500) % 2 == 0;
     for (int field = 0; field < FieldCount; ++field) {
-        RECT rc = BoxRect(field);
-        Gfx::DrawSmallText(hdc, kBoxX - 110, rc.top + 11, kLabels[field]);
-
-        FillRect(hdc, &rc, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
-        if (field == mFocus) {
-            // 선택된 칸은 주황 테두리 두 줄
-            HBRUSH border = CreateSolidBrush(RGB(255, 165, 0));
-            FrameRect(hdc, &rc, border);
-            RECT inner = { rc.left + 1, rc.top + 1, rc.right - 1, rc.bottom - 1 };
-            FrameRect(hdc, &inner, border);
-            DeleteObject(border);
-        }
-
+        const RECT& box = kFields[field];
+        Gfx::DrawPixelText(canvas, { 263, box.top, box.left - 5, box.bottom }, kLabels[field],
+            Ui::Dim, Gfx::Align::Left, 14);
+        Fill(canvas, box, RGB(8, 23, 43));
+        Gfx::DrawRoundFrame(canvas, box, 3, field == mFocus ? Ui::Yellow : RGB(65, 103, 143), 1);
         std::wstring text = (field == FieldName) ? mName : mIp;
-        if (field == mFocus && caretOn) text += L"|";
-        Gfx::DrawSmallText(hdc, rc.left + 12, rc.top + 11, text, RGB(30, 30, 30));
+        if (field == FieldName && field == mFocus) text += Input::CompositionText();
+        if (field == mFocus && caretOn) text += L"│";
+        Gfx::DrawPixelText(canvas, { box.left + 8, box.top, box.right - 8, box.bottom },
+            text, Ui::White, Gfx::Align::Left, 14);
     }
 
-    if (!mMessage.empty())
-        Gfx::DrawSmallText(hdc, kBoxX, kBoxY[FieldIp] + kBoxH + 24, mMessage, mMessageColor);
+    if (mMessage.empty()) {
+        Gfx::DrawPixelText(canvas, { 258, 510, 542, 533 }, L"Tab 칸 이동 · Enter 접속", Ui::Dim);
+    } else {
+        const int split = Gfx::PixelTextFit(mMessage, 274);
+        Gfx::DrawPixelText(canvas, { 258, 503, 542, 520 }, mMessage.substr(0, split), mMessageColor);
+        Gfx::DrawPixelText(canvas, { 258, 521, 542, 538 }, mMessage.substr(split), mMessageColor);
+    }
 
-    Gfx::DrawSmallText(hdc, kBoxX, kBoxY[FieldIp] + kBoxH + 70, L"Tab 칸 이동    Enter 접속", RGB(200, 200, 200));
-    Gfx::DrawSmallText(hdc, 20, Config::ScreenHeight - 40, L"ESC 타이틀로    F9 한 컴퓨터 2인 모드    F8 로비 미리보기");
+    Fill(canvas, kLocalLabel, RGB(255, 177, 34));
+    Gfx::DrawPixelText(canvas, kLocalLabel, L"2인 모드 (F9)", RGB(52, 28, 4),
+        Gfx::Align::Center, 16, kPanelColor, 0);
+    Gfx::DrawPixelText(canvas, { 20, 560, 193, 590 }, L"F8 로비 미리보기", Ui::White, Gfx::Align::Left, 13);
+    mCanvas.Present(hdc);
 }

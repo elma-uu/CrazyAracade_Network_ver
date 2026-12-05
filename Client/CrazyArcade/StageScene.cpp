@@ -17,17 +17,30 @@ namespace {
 StageScene::StageScene()
 {
     static_assert(MaxPlayers == MAX_ROOM_PLAYER);
+    static_assert(MaxPlayers <= GameData::ColorCount);
     mOnline = GameClient::IsInGame();
-    if (!mOnline) {
-        for (int i = 0; i < PlayerCount; ++i)
-            mPlayers[i] = std::make_unique<Player>(i, kKeyBindings[i], GameData::playerColor[i], mMap);
-        return;
+    const auto& start = GameClient::GameStart();
+    std::array<bool, GameData::ColorCount> used{};
+    mBalloonColors.fill(-1);
+    for (int i = 0; i < (mOnline ? MaxPlayers : PlayerCount); ++i) {
+        if (mOnline && !start.players[i].exist) continue;
+        const int selected = mOnline ? start.players[i].color : GameData::playerColor[i];
+        const int color = std::clamp(selected, 0, GameData::ColorCount - 1);
+        const auto& keys = kKeyBindings[mOnline ? 0 : i];
+        mPlayers[i] = std::make_unique<Player>(i, keys, color, mMap);
+        if (!used[color]) {
+            mBalloonColors[i] = color;
+            used[color] = true;
+        }
     }
-    // 온라인은 서버가 알려 준 참가자만
-    const GameClient::GameStartInfo& start = GameClient::GameStart();
-    for (int i = 0; i < MaxPlayers; ++i)
-        if (start.players[i].exist)
-            mPlayers[i] = std::make_unique<Player>(i, kKeyBindings[0], start.players[i].color, mMap);
+
+    // 같은 색을 고른 플레이어에게 남은 물풍선 색을 하나씩 배정한다.
+    for (int i = 0; i < MaxPlayers; ++i) {
+        if (!mPlayers[i] || mBalloonColors[i] >= 0) continue;
+        const auto available = std::find(used.begin(), used.end(), false);
+        mBalloonColors[i] = static_cast<int>(available - used.begin());
+        *available = true;
+    }
 }
 
 void StageScene::OnEnter()
@@ -207,7 +220,7 @@ void StageScene::PlaceBomb(Player& player)
 {
     // 이미 물풍선이 있는 칸에는 겹쳐 놓지 않는다
     if (mMap.At(player.GetRow(), player.GetCol()).obstacle == Obstacle::Bomb) return;
-    mBombs.push_back(std::make_unique<Bomb>(player, mMap));
+    mBombs.push_back(std::make_unique<Bomb>(player, mMap, mBalloonColors[player.GetIndex()]));
     Audio::PlayEffect("Ballon.wav");
 }
 
@@ -273,11 +286,8 @@ void StageScene::Render(HDC hdc)
     /* 수정 - 2026-11-18 */
     int frame = static_cast<int>((GetTickCount64() / 50) % 4);
     for (const auto& bomb : mNetworkBombs) {
-        POINT center = TileMap::TileCenter(bomb.y, bomb.x);
         if (!bomb.exploding) {
-            Gfx::Draw(hdc, BitmapID::BombSet,
-                center.x - Config::TileHalf, center.y - Config::TileHalf,
-                Config::TileSize, Config::TileSize, frame * 56, 0, 54, 54);
+            Bomb::RenderFuse(hdc, bomb.y, bomb.x, frame, bomb.color);
             continue;
         }
         // 11/20: 원본 Bomb::Render의 물줄기 이미지 규격을 사용한다.
@@ -451,7 +461,14 @@ bool StageScene::OnAttack(const S2C_Attack& packet)
         || !TileMap::InBounds(packet.y, packet.x)) return false;
     for (const auto& bomb : mNetworkBombs)
         if (bomb.bombId == packet.bombId) return false;
-    mNetworkBombs.emplace_back(packet);
+    int color = -1;
+    const auto& start = GameClient::GameStart();
+    for (int slot = 0; slot < MaxPlayers; ++slot) {
+        if (!start.players[slot].exist || start.players[slot].id != packet.ownerId) continue;
+        color = mBalloonColors[slot];
+        break;
+    }
+    mNetworkBombs.emplace_back(packet, color);
     mMap.At(packet.y, packet.x).obstacle = Obstacle::Bomb;
     Audio::PlayEffect("Ballon.wav");
     return true;

@@ -176,7 +176,6 @@ namespace {
     const RECT kInputText = { 36, 522, 388, 545 };
     const RECT kSendButton = { 399, 521, 444, 546 };
     const RECT kChatPanel = { 20, 388, 450, 549 };
-    constexpr size_t kMaxChatChars = 60;
 
     std::wstring Trim(const std::wstring& s)
     {
@@ -199,14 +198,17 @@ bool Ui::ChatInput::Update(POINT p, bool inClient, std::wstring& out)
     bool submit = false;
     if (Input::GetKeyDown(VK_LBUTTON) && inClient) {
         if (PtInRect(&kInputField, p)) SetFocus(true);
-        else if (PtInRect(&kSendButton, p)) submit = true;
+        else if (PtInRect(&kSendButton, p)) {
+            if (mFocused) Input::CompleteComposition();
+            submit = true;
+        }
         else if (!PtInRect(&kChatPanel, p)) SetFocus(false);   // 채팅 칸(스크롤바 등)을 누를 때는 입력 유지
     }
     if (mFocused) {
         for (wchar_t ch : Input::GetTypedText()) {
             if (ch == L'\b') { if (!mText.empty()) mText.pop_back(); }
             else if (ch == L'\r') submit = true;
-            else if (ch >= 32 && mText.size() < kMaxChatChars) mText += ch;
+            else if (ch >= 32 && ch != 0x7F && mText.size() < MAX_CHAT_CHARS) mText += ch;
         }
     }
     if (!submit) return false;
@@ -217,6 +219,9 @@ bool Ui::ChatInput::Update(POINT p, bool inClient, std::wstring& out)
 
 void Ui::ChatInput::Draw(HDC c) const
 {
+    Gfx::FillAlpha(c, kSendButton, RGB(16, 102, 170), 255);
+    Gfx::DrawRoundFrame(c, kSendButton, 4, SelectFrame, 1);
+    Gfx::DrawPixelText(c, kSendButton, L"보내기", White, Gfx::Align::Center, 13);
     if (mText.empty() && !mFocused) {
         Gfx::DrawPixelText(c, kInputText, L"여기를 눌러 채팅 입력 · Enter로 보내기", Dim, Gfx::Align::Left);
         return;
@@ -224,6 +229,7 @@ void Ui::ChatInput::Draw(HDC c) const
     // 칸보다 길면 뒷부분만 보여 준다
     const int maxW = (kInputText.right - kInputText.left) - 12;
     std::wstring shown = mText;
+    if (mFocused) shown += Input::CompositionText();
     while (!shown.empty() && Gfx::PixelTextWidth(shown) > maxW) shown.erase(0, 1);
     const bool caretOn = mFocused && (GetTickCount64() / 500) % 2 == 0;
     Gfx::DrawPixelText(c, kInputText, shown + (caretOn ? L"|" : L""), White, Gfx::Align::Left);

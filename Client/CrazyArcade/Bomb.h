@@ -10,10 +10,11 @@ public:
     enum class State { Fuse, Exploding };
 
     // 놓는 순간 타일을 Obstacle::Bomb으로 막는다
-    Bomb(Player& owner, TileMap& map);
+    Bomb(Player& owner, TileMap& map, int color);
 
     void FixedUpdate() override;
     void Render(HDC hdc) const override;
+    static void RenderFuse(HDC hdc, int row, int col, int frame, int color);
 
     // 이번 스텝에 터졌는지 (FixedUpdate 직후 한 번만 true)
     bool JustExploded() const { return mJustExploded; }
@@ -33,6 +34,7 @@ private:
     TileMap& mMap;
     const int mRow, mCol;
     const int mRange;
+    const int mColor;
     State mState = State::Fuse;
     int mTimerMs;
     bool mJustExploded = false;

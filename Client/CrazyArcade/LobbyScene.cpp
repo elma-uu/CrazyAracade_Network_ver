@@ -9,6 +9,23 @@
 using namespace Ui;
 
 namespace {
+    constexpr int kOnlinePageSize = 8;
+    const RECT kOnlinePrevious = Box(681, 237, 22, 19);
+    const RECT kOnlineNext = Box(741, 237, 22, 19);
+
+    int LastOnlinePage()
+    {
+        const int count = static_cast<int>(GameClient::OnlineUsers().size());
+        return std::max(0, (count + kOnlinePageSize - 1) / kOnlinePageSize - 1);
+    }
+
+    std::wstring FitName(const std::wstring& name, const std::wstring& suffix, int width, int fontSize)
+    {
+        if (Gfx::PixelTextWidth(name + suffix, fontSize) <= width) return name + suffix;
+        const int fit = Gfx::PixelTextFit(name, width - Gfx::PixelTextWidth(L"…" + suffix, fontSize), fontSize);
+        return name.substr(0, fit) + L"…" + suffix;
+    }
+
     // 안내 문구도 채팅 칸에 쌓는다
     void Log(const std::wstring& text, COLORREF color)
     {
@@ -82,7 +99,10 @@ void LobbyScene::Update(float)
 
     mChat.Update(GameClient::Chat(GameClient::ChatChannel::Lobby), p, Input::IsMouseInClient());
 
+    mOnlinePage = std::min(mOnlinePage, LastOnlinePage());
     if (!Input::GetKeyDown(VK_LBUTTON) || !Input::IsMouseInClient()) return;
+    if (PtInRect(&kOnlinePrevious, p)) { mOnlinePage = std::max(0, mOnlinePage - 1); return; }
+    if (PtInRect(&kOnlineNext, p)) { mOnlinePage = std::min(LastOnlinePage(), mOnlinePage + 1); return; }
     if (mHover >= 0) { SelectRoom(mHover); return; }
     RECT refresh = Box(345, 62, 98, 20);
     RECT quick = Box(647, 429, 122, 45);
@@ -168,6 +188,7 @@ void LobbyScene::Render(HDC hdc)
     DrawRooms(c);
     DrawHeader(c);
     DrawProfile(c);
+    DrawOnlineUsers(c);
     DrawSelectedRoom(c);
     DrawButtons(c);
     mChat.Draw(c, GameClient::Chat(GameClient::ChatChannel::Lobby), L"전체 채팅");
@@ -241,11 +262,34 @@ void LobbyScene::DrawProfile(HDC c) const
     const int wins = GameClient::Wins(), losses = GameClient::Losses();
     std::wstring record = std::to_wstring(wins) + L"승 " + std::to_wstring(losses) + L"패";
     std::wstring rate = (wins + losses > 0) ? std::to_wstring(wins * 100 / (wins + losses)) + L"%" : L"-";
-    DrawKeyValue(c, L"닉네임", GameClient::MyName(), 504, 212, 554, 566, 760);
-    DrawKeyValue(c, L"전적", record, 504, 236, 554, 566, 760);
-    DrawKeyValue(c, L"승률", rate, 504, 260, 554, 566, 760);
+    Gfx::DrawPixelText(c, Box(501, 211, 125, 20), FitName(GameClient::MyName(), L"", 121, 12),
+        White, Gfx::Align::Left);
+    Gfx::DrawPixelText(c, Box(628, 211, 130, 20), record + L" · " + rate, White, Gfx::Align::Right);
+}
 
-    Gfx::DrawPixelText(c, Box(486, 292, 290, 24), L"로비에서는 캐릭터·색을 고르지 않아요", Dim);
+void LobbyScene::DrawOnlineUsers(HDC c) const
+{
+    const auto& users = GameClient::OnlineUsers();
+    const int count = static_cast<int>(users.size());
+    const int lastPage = LastOnlinePage();
+    const int page = std::min(mOnlinePage, lastPage);
+
+    Gfx::FillAlpha(c, Box(490, 234, 282, 89), RGB(9, 54, 102), 255);
+    Gfx::DrawPixelText(c, Box(500, 237, 176, 19), L"접속자 " + std::to_wstring(count) + L"명",
+        Label, Gfx::Align::Left);
+    if (lastPage > 0) {
+        Gfx::DrawPixelText(c, kOnlinePrevious, L"<", page > 0 ? White : Dim);
+        Gfx::DrawPixelText(c, Box(703, 237, 38, 19), std::to_wstring(page + 1) + L"/" + std::to_wstring(lastPage + 1), Dim);
+        Gfx::DrawPixelText(c, kOnlineNext, L">", page < lastPage ? White : Dim);
+    }
+
+    const int first = page * kOnlinePageSize;
+    for (int i = 0; i < kOnlinePageSize && first + i < count; ++i) {
+        const auto& name = users[first + i];
+        const bool isMe = name == GameClient::MyName();
+        Gfx::DrawPixelText(c, Box(500 + (i % 2) * 133, 256 + (i / 2) * 16, 130, 16),
+            FitName(name, isMe ? L" (나)" : L"", 126, 14), isMe ? Yellow : White, Gfx::Align::Left, 14);
+    }
 }
 
 void LobbyScene::DrawSelectedRoom(HDC c) const

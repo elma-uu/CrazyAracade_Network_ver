@@ -68,6 +68,7 @@ public:
     static void LoadAll(HINSTANCE hInst);
     static void UnloadAll();
     static HBITMAP Get(BitmapID id) { return sBitmaps[static_cast<int>(id)]; }
+    static HBITMAP GetBombSprite(int color);
 
 private:
     static HBITMAP sBitmaps[static_cast<int>(BitmapID::Count)];

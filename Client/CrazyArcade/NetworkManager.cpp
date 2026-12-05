@@ -30,6 +30,8 @@ namespace {
         switch (type) {
         case S2C_ECHO:              return sizeof(S2C_Echo);
         case S2C_LOGIN_RESULT:      return sizeof(S2C_LoginResult);
+        case S2C_CHAT:              return sizeof(S2C_Chat);
+        case S2C_ONLINE_USERS:      return sizeof(S2C_OnlineUsers);
         case S2C_ROOM_LIST:         return sizeof(S2C_RoomList);
         case S2C_ROOM_ENTER_RESULT: return sizeof(S2C_RoomEnterResult);
         case S2C_ROOM_INFO:         return sizeof(S2C_RoomInfo);
@@ -252,6 +254,17 @@ void NetworkManager::SendRoomList()
     SendPacket(&p);
 }
 
+void NetworkManager::SendChat(CHAT_CHANNEL channel, const std::wstring& text)
+{
+    C2S_Chat p{};
+    p.size = sizeof(p);
+    p.type = C2S_CHAT;
+    p.channel = channel;
+    const int bytes = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+        p.message, sizeof(p.message) - 1, nullptr, nullptr);
+    if (bytes > 0) SendPacket(&p);
+}
+
 void NetworkManager::SendJoinRoom(int roomId)
 {
     C2S_JoinRoom p = {};
@@ -345,6 +358,12 @@ bool NetworkManager::ProcessPacket(unsigned char* packet)
         break;
     case S2C_LOGIN_RESULT:
         GameClient::OnLoginResult(reinterpret_cast<S2C_LoginResult*>(packet));
+        break;
+    case S2C_CHAT:
+        GameClient::OnChat(reinterpret_cast<S2C_Chat*>(packet));
+        break;
+    case S2C_ONLINE_USERS:
+        GameClient::OnOnlineUsers(reinterpret_cast<S2C_OnlineUsers*>(packet));
         break;
     case S2C_ROOM_LIST:
         GameClient::OnRoomList(reinterpret_cast<S2C_RoomList*>(packet));

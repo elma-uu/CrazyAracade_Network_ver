@@ -30,6 +30,7 @@ GameClient::StageView GameClient::sStage[MAX_ROOM_PLAYER];
 bool GameClient::sHasStage = false;
 std::vector<GameClient::ChatLine> GameClient::sLobbyChat;
 std::vector<GameClient::ChatLine> GameClient::sRoomChat;
+std::vector<std::wstring> GameClient::sOnlineUsers;
 std::wstring GameClient::sNotice;
 ULONGLONG GameClient::sNoticeUntil = 0;
 bool GameClient::sEchoTestVisible = false;
@@ -117,6 +118,7 @@ void GameClient::ResetLogin()
     sGameOver = GameOverInfo{};
     ClearChat(ChatChannel::Room);
     ClearChat(ChatChannel::Lobby);   // 로그아웃하면 로비 채팅도 비운다
+    sOnlineUsers.clear();
 }
 
 void GameClient::OnLoginResult(const S2C_LoginResult* p)
@@ -201,8 +203,33 @@ const std::vector<GameClient::ChatLine>& GameClient::Chat(ChatChannel channel)
 
 void GameClient::SendChat(ChatChannel channel, const std::wstring& text)
 {
-    // TODO: 채팅 패킷이 생기면 서버로 보내기
-    AddChat(channel, sMyName + L" : " + text, RGB(255, 255, 255));
+    if (text.empty() || text.size() > MAX_CHAT_CHARS) return;
+    if (sLobbyPreview) {
+        AddChat(channel, sMyName + L" : " + text, RGB(255, 255, 255));
+        return;
+    }
+    if (sLoginState == LoginState::LoggedIn)
+        NetworkManager::SendChat(channel == ChatChannel::Lobby ? CHAT_LOBBY : CHAT_ROOM, text);
+}
+
+void GameClient::OnChat(const S2C_Chat* p)
+{
+    if (sLoginState != LoginState::LoggedIn) return;
+    if (p->channel != CHAT_LOBBY && p->channel != CHAT_ROOM) return;
+    if (p->channel == CHAT_ROOM && sJoinState != JoinState::Joined) return;
+    const std::wstring name = Utf8NameToWide(p->sender, sizeof(p->sender));
+    const std::wstring message = Utf8NameToWide(p->message, sizeof(p->message));
+    if (name.empty() || message.empty()) return;
+    AddChat(p->channel == CHAT_LOBBY ? ChatChannel::Lobby : ChatChannel::Room,
+        name + L" : " + message, RGB(255, 255, 255));
+}
+
+void GameClient::OnOnlineUsers(const S2C_OnlineUsers* p)
+{
+    if (sLoginState != LoginState::LoggedIn || p->count > MAX_USER) return;
+    sOnlineUsers.clear();
+    for (int i = 0; i < p->count; ++i)
+        sOnlineUsers.push_back(Utf8NameToWide(p->names[i], sizeof(p->names[i])));
 }
 
 void GameClient::ClearChat(ChatChannel channel)

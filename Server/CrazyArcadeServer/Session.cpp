@@ -16,6 +16,8 @@ void SESSION::Init(int id, SOCKET sock)
     m_slot = -1;
     m_prevRemain = 0;
     m_sendQueue.clear();
+    m_chatWindowStart = 0;
+    m_chatCount = 0;
     m_closeReason.clear();
     m_logWindowStart = 0;
     m_windowLogs = m_windowSkipped = m_skippedTotal = 0;
@@ -206,10 +208,10 @@ bool SESSION::IsAllowed(unsigned char type) const
     case ST_CONNECTED:
         return type == C2S_ECHO || type == C2S_LOGIN;
     case ST_LOBBY:
-        return type == C2S_ROOM_LIST || type == C2S_JOIN_ROOM;
+        return type == C2S_ROOM_LIST || type == C2S_JOIN_ROOM || type == C2S_CHAT;
     case ST_ROOM:
         return type == C2S_SELECT_MAP || type == C2S_SELECT_COLOR || type == C2S_READY
-            || type == C2S_START_GAME || type == C2S_LEAVE_ROOM;
+            || type == C2S_START_GAME || type == C2S_LEAVE_ROOM || type == C2S_CHAT;
     case ST_INGAME:
         return type == C2S_INPUT || type == C2S_ATTACK;
     default:
@@ -252,6 +254,9 @@ bool SESSION::ProcessPacket(unsigned char* packet)
         break;
     case C2S_LOGIN:
         OnLogin(reinterpret_cast<C2S_Login*>(packet));
+        break;
+    case C2S_CHAT:
+        OnChat(reinterpret_cast<C2S_Chat*>(packet));
         break;
     case C2S_ROOM_LIST:
         OnRoomList(reinterpret_cast<C2S_RoomList*>(packet));
@@ -360,9 +365,71 @@ void SESSION::OnLogin(const C2S_Login* p)
     memcpy(m_name, p->name, MAX_NAME_LEN);   // CheckName에서 '\0'이 있는 것을 확인함
     m_state = ST_LOBBY;
     SendLoginResult(true);
+    BroadcastOnlineUsers();
     const RECORD r = g_recordDB.Get(m_name);
     std::cout << "[" << m_id << "] login ok: " << m_name << " (" << r.win << "W " << r.lose
               << "L) -> lobby" << std::endl;
+}
+
+namespace {
+    S2C_OnlineUsers MakeOnlineUsers()
+    {
+        S2C_OnlineUsers p{};
+        p.size = sizeof(p);
+        p.type = S2C_ONLINE_USERS;
+        for (const SESSION& s : g_sessions) {
+            if (s.IsLoggedIn()) strcpy_s(p.names[p.count++], s.GetName());
+        }
+        return p;
+    }
+}
+
+void BroadcastOnlineUsers()
+{
+    const auto p = MakeOnlineUsers();
+    for (SESSION& s : g_sessions) {
+        if (s.GetState() == ST_LOBBY) s.SendPacket(&p);
+    }
+}
+
+void SESSION::OnChat(const C2S_Chat* p)
+{
+    const bool lobby = p->channel == CHAT_LOBBY && m_state == ST_LOBBY;
+    const bool room = p->channel == CHAT_ROOM && m_state == ST_ROOM;
+    if (!lobby && !room) return;
+
+    const auto now = GetTickCount64();
+    if (now - m_chatWindowStart >= 1000) {
+        m_chatWindowStart = now;
+        m_chatCount = 0;
+    }
+    if (m_chatCount >= 8) return;
+
+    const size_t len = strnlen(p->message, sizeof(p->message));
+    if (len == 0 || len == sizeof(p->message)) return;
+    bool hasText = false;
+    for (size_t i = 0; i < len; ++i) {
+        const auto ch = static_cast<unsigned char>(p->message[i]);
+        if (ch < 0x20 || ch == 0x7F) return;
+        hasText |= ch != ' ';
+    }
+    if (!hasText) return;
+    const int chars = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, p->message,
+        static_cast<int>(len), nullptr, 0);
+    if (chars == 0 || chars > MAX_CHAT_CHARS) return;
+    ++m_chatCount;
+
+    S2C_Chat reply{};
+    reply.size = sizeof(reply);
+    reply.type = S2C_CHAT;
+    reply.channel = p->channel;
+    strcpy_s(reply.sender, m_name);
+    memcpy(reply.message, p->message, len);
+    for (SESSION& s : g_sessions) {
+        if ((lobby && s.GetState() == ST_LOBBY)
+            || (room && s.GetState() == ST_ROOM && s.GetRoomId() == m_roomId))
+            s.SendPacket(&reply);
+    }
 }
 
 void SESSION::SendLoginResult(bool success)
@@ -470,6 +537,8 @@ void SESSION::OnLeaveRoom(const C2S_LeaveRoom*)
     m_roomId = -1;
     m_slot   = -1;
     m_state  = ST_LOBBY;
+    const auto online = MakeOnlineUsers();
+    SendPacket(&online);
     std::cout << "[" << m_id << "] left room " << roomId << " -> lobby" << std::endl;
 
     // 로비 전원(방금 로비로 돌아온 나 포함)에게 바뀐 방 목록

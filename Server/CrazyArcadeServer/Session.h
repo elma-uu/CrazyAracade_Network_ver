@@ -30,6 +30,7 @@ public:
     // 지금 상태에서 받을 수 있는 C2S 패킷인지 (계획서 3.4 표)
     //   접속 직후: Echo, Login / 로비: RoomList, JoinRoom
     //   방: SelectMap, SelectColor, Ready, StartGame, LeaveRoom / 게임 중: Input, Attack
+    //   채팅: 로비와 대기방
     // 방장만 보낼 수 있는 SelectMap·StartGame의 방장 검사는 Room에서 한다
     bool IsAllowed(unsigned char type) const;
 
@@ -75,6 +76,7 @@ private:
     // C2S 핸들러 (ProcessPacket에서 호출)
     void OnEcho(const C2S_Echo* p);
     void OnLogin(const C2S_Login* p);
+    void OnChat(const C2S_Chat* p);
     void OnRoomList(const C2S_RoomList* p);       // 로비 방 목록 요청
     void OnJoinRoom(const C2S_JoinRoom* p);       // 로비에서 방 선택
     void OnLeaveRoom(const C2S_LeaveRoom* p);     // 방 → 로비
@@ -98,6 +100,8 @@ private:
 
     // 아직 못 보낸 데이터 (논블로킹 send의 부분 전송 대비)
     std::vector<unsigned char> m_sendQueue;
+    unsigned long long m_chatWindowStart = 0;
+    int m_chatCount = 0;
 
     // 12/3 끊긴 이유 · 반복 로그 제한
     std::string        m_closeReason;
@@ -109,3 +113,4 @@ private:
 
 // 접속자 전체 (배열 번호 = 세션 ID, 최대 MAX_USER명). 정의는 Server.cpp
 extern std::array<SESSION, MAX_USER> g_sessions;
+void BroadcastOnlineUsers();

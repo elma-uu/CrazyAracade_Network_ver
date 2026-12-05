@@ -255,7 +255,9 @@ void Server::Disconnect(int id)
     //    끊긴 이유는 한 줄로 (12/3): closed by client / connection reset / bad packet / send queue overflow ...
     const std::string reason = s.CloseReason().empty() ? std::string("closed by server") : s.CloseReason();
     const int skipped = s.SkippedLogs();
+    const bool wasLoggedIn = s.IsLoggedIn();
     s.Reset();
+    if (wasLoggedIn) BroadcastOnlineUsers();
     std::cout << "[" << id << "] disconnected (" << reason;
     if (skipped > 0)
         std::cout << ", " << skipped << " repeated log lines were skipped";

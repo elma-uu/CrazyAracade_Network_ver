@@ -27,6 +27,7 @@ public:
     static void SendEcho(const char* message);
     // 넘치는 이름은 잘린다
     static void SendLogin(const std::string& nameUtf8);
+    static void SendChat(CHAT_CHANNEL channel, const std::wstring& text);
     // 방 목록 요청
     static void SendRoomList();
     // 방 입장, 나가기

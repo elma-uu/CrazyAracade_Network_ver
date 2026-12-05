@@ -4,6 +4,7 @@
 #include "../../Common/protocol.h"
 #include "Player.h"
 #include "Bomb.h"
+#include <array>
 
 // 세 스테이지가 공유하는 대전 규칙: 2인 이동/물풍선/아이템/승패/공통 HUD.
 // 스테이지별 맵, 피격 규칙, 승리 조건, 그리기는 파생 클래스가 채운다.
@@ -97,9 +98,11 @@ private:
     void RenderCommonHud(HDC hdc) const;
     void RenderResult(HDC hdc) const;
 
+    std::array<int, MaxPlayers> mBalloonColors;
     std::vector<std::unique_ptr<Bomb>> mBombs;
     struct NetworkBomb : S2C_Attack {
-        explicit NetworkBomb(const S2C_Attack& packet) : S2C_Attack(packet) {}
+        NetworkBomb(const S2C_Attack& packet, int color) : S2C_Attack(packet), color(color) {}
+        int color;
         bool exploding = false;
         float remaining = 0.5f;
         unsigned char up = 0, down = 0, left = 0, right = 0;

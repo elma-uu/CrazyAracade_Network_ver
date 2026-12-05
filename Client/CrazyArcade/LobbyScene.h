@@ -14,6 +14,7 @@ private:
     void DrawRooms(HDC c) const;
     void DrawHeader(HDC c) const;
     void DrawProfile(HDC c) const;
+    void DrawOnlineUsers(HDC c) const;
     void DrawSelectedRoom(HDC c) const;
     void DrawButtons(HDC c) const;
 
@@ -30,4 +31,5 @@ private:
     Ui::ChatInput mInput;
     int mSelected = -1;   // 고른 방 index (0~7), -1 = 없음
     int mHover = -1;      // 마우스가 올라간 방 index, -1 = 없음
+    int mOnlinePage = 0;
 };

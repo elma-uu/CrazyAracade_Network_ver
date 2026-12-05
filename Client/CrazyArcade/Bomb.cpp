@@ -12,9 +12,9 @@ namespace {
     const Offset kOffsets[4] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } }; // Up, Down, Left, Right
 }
 
-Bomb::Bomb(Player& owner, TileMap& map)
+Bomb::Bomb(Player& owner, TileMap& map, int color)
     : mOwner(owner), mMap(map), mRow(owner.GetRow()), mCol(owner.GetCol()),
-      mRange(owner.GetBombRange()), mTimerMs(kFuseMs)
+      mRange(owner.GetBombRange()), mColor(color), mTimerMs(kFuseMs)
 {
     mMap.At(mRow, mCol).obstacle = Obstacle::Bomb;
 }
@@ -77,25 +77,33 @@ bool Bomb::TryHit(const Player& victim)
     return true;
 }
 
+void Bomb::RenderFuse(HDC hdc, int row, int col, int frame, int color)
+{
+    const POINT center = TileMap::TileCenter(row, col);
+    Gfx::Draw(hdc, ResourceManager::GetBombSprite(color),
+        center.x - Config::TileHalf, center.y - Config::TileHalf,
+        Config::TileSize, Config::TileSize, frame * 56, 0, 54, 54);
+}
+
 void Bomb::Render(HDC hdc) const
 {
-    POINT c = TileMap::TileCenter(mRow, mCol);
-    int tick = mTimerMs / kAnimFrameMs;
-
-    auto draw = [&](BitmapID id, int dRow, int dCol, int frame, int stride, int srcSize) {
-        Gfx::Draw(hdc, id, c.x + dCol * Config::TileSize - Config::TileHalf, c.y + dRow * Config::TileSize - Config::TileHalf,
-            Config::TileSize, Config::TileSize, frame * stride, 0, srcSize, srcSize);
-    };
+    const int tick = mTimerMs / kAnimFrameMs;
 
     if (mState == State::Fuse) {
-        draw(BitmapID::BombSet, 0, 0, tick % 4, 56, 54);
+        RenderFuse(hdc, mRow, mCol, tick % 4, mColor);
         return;
     }
 
+    const POINT c = TileMap::TileCenter(mRow, mCol);
+    const int frame = tick % 3;
+    auto draw = [&](BitmapID id, int dRow, int dCol) {
+        Gfx::Draw(hdc, id, c.x + dCol * Config::TileSize - Config::TileHalf, c.y + dRow * Config::TileSize - Config::TileHalf,
+            Config::TileSize, Config::TileSize, frame * 52, 0, 52, 52);
+    };
+
     static const BitmapID kFlames[4] = { BitmapID::BombUp, BitmapID::BombDown, BitmapID::BombLeft, BitmapID::BombRight };
-    int frame = tick % 3;
-    draw(BitmapID::BombCenter, 0, 0, frame, 52, 52);
+    draw(BitmapID::BombCenter, 0, 0);
     for (int d = 0; d < 4; ++d)
         for (int step = 1; step <= mReach[d]; ++step)
-            draw(kFlames[d], kOffsets[d].dRow * step, kOffsets[d].dCol * step, frame, 52, 52);
+            draw(kFlames[d], kOffsets[d].dRow * step, kOffsets[d].dCol * step);
 }

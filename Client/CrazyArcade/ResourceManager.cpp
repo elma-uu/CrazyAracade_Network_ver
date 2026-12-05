@@ -1,7 +1,13 @@
 ﻿#include "ResourceManager.h"
+#include "GameData.h"
+#include "Gfx.h"
 #include "resource2.h"
 
 HBITMAP ResourceManager::sBitmaps[static_cast<int>(BitmapID::Count)] = {};
+
+namespace {
+    HBITMAP sBombSprites[GameData::ColorCount]{};
+}
 
 void ResourceManager::LoadAll(HINSTANCE hInst)
 {
@@ -73,10 +79,24 @@ void ResourceManager::LoadAll(HINSTANCE hInst)
             ? static_cast<HBITMAP>(LoadImageW(hInst, MAKEINTRESOURCEW(e.resource), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION))
             : LoadBitmap(hInst, MAKEINTRESOURCE(e.resource));
     }
+
+    constexpr double hueShifts[GameData::ColorCount] = { 110, 140, 170, 230, 260, 320, 20 };
+    for (int color = 0; color < GameData::ColorCount; ++color)
+        sBombSprites[color] = Gfx::CreateHueShiftedCopy(Get(BitmapID::BombSet), hueShifts[color], 180, 290);
+}
+
+HBITMAP ResourceManager::GetBombSprite(int color)
+{
+    if (color >= 0 && color < GameData::ColorCount && sBombSprites[color]) return sBombSprites[color];
+    return Get(BitmapID::BombSet);
 }
 
 void ResourceManager::UnloadAll()
 {
+    for (HBITMAP& bitmap : sBombSprites) {
+        if (bitmap) DeleteObject(bitmap);
+        bitmap = nullptr;
+    }
     for (HBITMAP& bitmap : sBitmaps) {
         if (bitmap) DeleteObject(bitmap);
         bitmap = nullptr;

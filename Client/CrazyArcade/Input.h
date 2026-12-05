@@ -29,6 +29,10 @@ public:
     static void OnCharMessage(wchar_t ch);
     // 이번 프레임에 들어온 글자
     static const std::wstring& GetTypedText() { return sTypedText; }
+    static void OnImeComposition(LPARAM flags);
+    static void OnImeEndComposition();
+    static const std::wstring& CompositionText() { return sCompositionText; }
+    static void CompleteComposition();
     // 입력칸 있는 화면에서만 IME를 켠다
     static void SetTextInputEnabled(bool enabled);
 
@@ -39,4 +43,6 @@ private:
     static POINT sMousePos;
     static std::wstring sPendingText;   // 프레임 사이에 WM_CHAR로 쌓인 글자
     static std::wstring sTypedText;     // 이번 프레임에 보여 줄 글자
+    static std::wstring sCompositionText;
+    static bool sTextInputEnabled;
 };

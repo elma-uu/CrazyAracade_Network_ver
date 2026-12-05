@@ -103,18 +103,19 @@ public:
     static const GameStartInfo& GameStart() { return sGameStart; }
 
     // 채팅
-    // 아직 서버와 연결 안 돼서 내 화면에만 보인다
     enum class ChatChannel { Lobby, Room };
     struct ChatLine { std::wstring text; COLORREF color; };
     static void AddChat(ChatChannel channel, const std::wstring& text, COLORREF color);
     static const std::vector<ChatLine>& Chat(ChatChannel channel);
     static void ClearChat(ChatChannel channel);
-    // TODO: 서버 연동
     static void SendChat(ChatChannel channel, const std::wstring& text);
+    static const std::vector<std::wstring>& OnlineUsers() { return sOnlineUsers; }
 
     // 서버 패킷 처리
     static void OnEcho(const S2C_Echo* p);
     static void OnLoginResult(const S2C_LoginResult* p);
+    static void OnChat(const S2C_Chat* p);
+    static void OnOnlineUsers(const S2C_OnlineUsers* p);
     static void OnRoomList(const S2C_RoomList* p);
     static void OnRoomEnterResult(const S2C_RoomEnterResult* p);
     static void OnRoomInfo(const S2C_RoomInfo* p);
@@ -205,6 +206,7 @@ private:
 
     static std::vector<ChatLine> sLobbyChat;
     static std::vector<ChatLine> sRoomChat;
+    static std::vector<std::wstring> sOnlineUsers;
 
     static std::wstring sNotice;
     static ULONGLONG sNoticeUntil;

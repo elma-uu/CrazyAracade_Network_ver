@@ -1,5 +1,6 @@
 #pragma once
 #include "Scene.h"
+#include "UiParts.h"
 
 // 로그인 화면
 class LoginScene : public Scene {
@@ -12,7 +13,7 @@ public:
 private:
     enum Field { FieldName, FieldIp, FieldCount };
 
-    void HandleClick();
+    void HandleClick(POINT mouse);
     void HandleTyping();
     void TypeChar(wchar_t ch);
     void Submit();
@@ -20,6 +21,7 @@ private:
     // 로그인 응답 기다리기
     void UpdateLoginWait();
 
+    Ui::Canvas mCanvas;
     std::wstring mName;
     std::wstring mIp = L"127.0.0.1";
     int mFocus = FieldName;
