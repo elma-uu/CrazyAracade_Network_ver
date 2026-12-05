@@ -13,10 +13,12 @@ python test_basic_flow.py
 python test_1126_leave_winner.py
 python test_1127_two_rooms.py
 python test_1129_full_game.py
+python test_1130_records.py
 ```
 
 다른 exe로 시험하려면 환경 변수 `CA_SERVER_EXE`에 경로를 넣는다.
 결과는 `PASS`/`FAIL` 줄과 마지막 `N/M checks passed`로 나오고, 모두 통과하면 종료 코드 0이다.
+서버가 게임 결과를 exe 폴더의 `records.txt`에 쓰므로, 테스트가 끝나면 `net.py`가 그 파일을 테스트 전 상태로 되돌린다.
 모든 테스트는 마지막에 서버 로그에 `[check]`(방·세션 기록 불일치, Debug 빌드만)가 없는지도 확인한다.
 
 ## 내용
@@ -28,8 +30,9 @@ python test_1129_full_game.py
 | `test_1127_two_rooms.py` | 4인 방 2개 동시 진행: 방끼리 패킷이 섞이지 않는지, 끝난 뒤 두 번째 판 |
 | `test_1128_records_load.py` | 서버가 시작할 때 exe 폴더의 `records.txt`를 읽는지 (테스트 동안만 파일을 바꾸고 되돌린다) |
 | `test_1129_full_game.py` | 메인 루프 3단계(게임 진행): 숲(이동·막힘, 물풍선 피하기, 자기 물풍선에 탈락 → 승리, 두 번째 판), 얼음(하트 3개 → 탈락), 도시(30초 시간 만료 → 무승부, 기차·아이템). 세 방 동시 진행, 약 35초 |
+| `test_1130_records.py` | 로그인 전적(파일에 있는 닉네임·처음 보는 닉네임), 판 끝 1승·1패와 `S2C_GameOver`의 받는 사람 전적, 게임 중 이탈 1패, 무승부는 기록 없음, 서버 재시작 후에도 유지. 약 40초 |
 | `test_1128_recorddb.cpp` | `RecordDB` 단위 테스트 (C++): 없는 파일, 저장·다시 읽기, 틀린 줄, 65535 상한, 저장 실패 시 원본 유지 |
-| `net.py` | 공용 도우미 (서버 실행, 패킷 만들기·받기, 로그인·입장·시작) |
+| `net.py` | 공용 도우미 (서버 실행, 패킷 만들기·받기, 로그인·입장·시작, 인게임 패킷 기록기 `Rec`·`setup`, 전적 파일 백업·복원) |
 | `run_cpp_test.bat` | C++ 단위 테스트 빌드·실행 (`run_cpp_test.bat test_1128_recorddb`) |
 
 도시에서 기차가 떨어뜨린 시계가 마침 서 있는 칸에 떨어지면(드묾) 무승부 대신 시계를 먹은 사람이 이기는지 확인한다.

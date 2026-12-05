@@ -1,5 +1,6 @@
 #include "Room.h"
 #include "Session.h"
+#include "RecordDB.h"
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -59,6 +60,15 @@ void Room::Leave(int sessionId)
         m_move.Eliminate(slot);
         RequestGameOverCheck();
         std::cout << "[room " << m_id << "] id " << sessionId << " left during the game" << std::endl;
+
+        // 11/30 게임 중에 나가면 1패를 바로 기록한다 (판이 끝날 때는 이미 방에 없으므로)
+        if (m_inGame[slot]) {
+            const char* name = g_sessions[sessionId].GetName();
+            g_recordDB.AddResult(name, false);
+            g_recordDB.Save();
+            const RECORD r = g_recordDB.Get(name);
+            std::cout << "[record] " << name << " +1 lose (left) -> " << r.win << "W " << r.lose << "L" << std::endl;
+        }
     }
 
     m_members[slot] = -1;
@@ -261,9 +271,21 @@ void Room::EndGame(int winnerSlot, unsigned char reason)
     if (winnerSlot >= 0 && winnerSlot < MAX_ROOM_PLAYER)
         winnerId = m_members[winnerSlot];
 
-    // 1) 전적 기록: RecordDB::AddResult → Save (11/28·11/30)
+    // 1) 전적 기록 (11/30): 방에 남아 있는 이번 판 참가자 중 이긴 사람 1승, 나머지 1패 → 파일 저장
+    //    무승부면 아무도 기록하지 않는다. 게임 중에 나간 사람은 Leave에서 이미 1패를 기록했다
+    if (winnerId != -1) {
+        for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
+            if (m_members[i] == -1 || !m_inGame[i]) continue;
+            const char* name = g_sessions[m_members[i]].GetName();
+            g_recordDB.AddResult(name, i == winnerSlot);
+            const RECORD r = g_recordDB.Get(name);
+            std::cout << "[record] " << name << (i == winnerSlot ? " +1 win" : " +1 lose")
+                      << " -> " << r.win << "W " << r.lose << "L" << std::endl;
+        }
+        g_recordDB.Save();
+    }
 
-    // 2) 결과 알림. win·lose는 받는 사람의 바뀐 전적이므로 사람마다 따로 채운다 (11/30부터 실제 값)
+    // 2) 결과 알림. win·lose는 받는 사람의 바뀐 전적이므로 사람마다 따로 채운다
     S2C_GameOver over{};
     over.size     = sizeof(over);
     over.type     = S2C_GAME_OVER;
@@ -272,8 +294,9 @@ void Room::EndGame(int winnerSlot, unsigned char reason)
     for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
         if (m_members[i] == -1) continue;
         SESSION& s = g_sessions[m_members[i]];
-        over.win  = 0;
-        over.lose = 0;
+        const RECORD r = g_recordDB.Get(s.GetName());
+        over.win  = r.win;
+        over.lose = r.lose;
         s.SendPacket(&over);
         s.ReturnToRoom();          // ST_INGAME → ST_ROOM (방·자리는 그대로)
     }

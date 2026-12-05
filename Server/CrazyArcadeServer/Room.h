@@ -87,6 +87,8 @@ public:
     bool StartGame();
 
     // 게임 끝 (계획서 3.5): 전적 기록(11/30) → S2C_GameOver → 레디 초기화, RS_WAITING, 참가자 ST_ROOM
+    // 전적: 방에 남은 참가자 중 이긴 사람 1승, 나머지 1패 (무승부는 기록 없음) → records.txt 저장.
+    //       게임 중에 나간 사람은 Leave에서 바로 1패
     // winnerSlot: 이긴 사람의 자리 0~3, 무승부면 -2 (S2C_GameOver의 winnerId는 -1)
     // reason: OVER_NORMAL(생존자 1명 이하) / OVER_OTHERS_LEFT(다른 사람이 모두 나감)
     // 게임 중이 아니면 아무 일도 하지 않는다

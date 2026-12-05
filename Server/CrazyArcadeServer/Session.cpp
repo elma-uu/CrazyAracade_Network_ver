@@ -1,6 +1,7 @@
 #include "Session.h"
 #include "Room.h"
 #include "Server.h"
+#include "RecordDB.h"
 #include <cstring>
 #include <iostream>
 
@@ -304,7 +305,9 @@ void SESSION::OnLogin(const C2S_Login* p)
     memcpy(m_name, p->name, MAX_NAME_LEN);   // CheckName에서 '\0'이 있는 것을 확인함
     m_state = ST_LOBBY;
     SendLoginResult(true);
-    std::cout << "[" << m_id << "] login ok: " << m_name << " -> lobby" << std::endl;
+    const RECORD r = g_recordDB.Get(m_name);
+    std::cout << "[" << m_id << "] login ok: " << m_name << " (" << r.win << "W " << r.lose
+              << "L) -> lobby" << std::endl;
 }
 
 void SESSION::SendLoginResult(bool success)
@@ -314,9 +317,12 @@ void SESSION::SendLoginResult(bool success)
     p.type    = S2C_LOGIN_RESULT;
     p.success = success;
     p.id      = success ? m_id : -1;
-    // 전적은 RecordDB(11/28)를 만든 뒤 채운다 (11/30: 로그인 전적 전송)
-    p.win     = 0;
-    p.lose    = 0;
+    // 11/30: 로그인하면 이 닉네임의 전적 (처음 보는 닉네임이면 0승 0패)
+    if (success) {
+        const RECORD r = g_recordDB.Get(m_name);
+        p.win  = r.win;
+        p.lose = r.lose;
+    }
     SendPacket(&p);
 }
 

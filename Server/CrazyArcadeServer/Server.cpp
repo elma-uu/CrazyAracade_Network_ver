@@ -195,7 +195,7 @@ void Server::Disconnect(int id)
         g_roomManager.LeaveRoom(id);
         g_roomManager.BroadcastRoomListToLobby();   // 끊긴 세션은 보낼 때 이미 ST_FREE라 받지 않는다
     }
-    // 3) 전적 파일 저장                                           (11/30)
+    // 3) 전적 파일 저장: 게임 중에 끊겼으면 위 LeaveRoom(Room::Leave)에서 1패 기록 후 저장 (11/30)
     // 4) closesocket 후 ST_FREE로 되돌려 다음 접속자가 쓰게 한다
     s.Reset();
     std::cout << "[" << id << "] disconnected" << std::endl;

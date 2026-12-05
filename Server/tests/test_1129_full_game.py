@@ -3,117 +3,11 @@
 #   얼음(방 2): 하트 3 → 2 → 1 → 0, 세 번째 피격에 탈락 → 승리
 #   도시(방 3): 가만히 30초 → 기차 출발·도착, 아이템 떨어짐, 두 사람 시간이 같이 0 → 무승부
 # 세 방이 동시에 돌아가므로 방끼리 패킷이 섞이지 않는지도 같이 본다. 약 35초 걸린다.
-import struct, threading, time
+import struct, time
 from net import *
 
-T.update(MOVE=19, ATTACK=20, ATTACK_R=21, EXPLODE=22, BLOCK_BREAK=23, ITEM_SPAWN=24, ITEM_GET=25,
-         HIT=26, TRAIN=28)
-MAP_FOREST, MAP_CITY, MAP_ICE = 1, 2, 3
-IN_NONE, IN_UP, IN_DOWN, IN_LEFT, IN_RIGHT = range(5)
-OVER_NORMAL, HIT_BOMB, ITEM_CLOCK = 0, 0, 4
 GAME_TYPES = {T[k] for k in ("MOVE", "ATTACK_R", "EXPLODE", "BLOCK_BREAK", "ITEM_SPAWN", "ITEM_GET",
                              "HIT", "STAGE", "TRAIN", "GAME_OVER")}
-
-
-class Rec:
-    """소켓 하나의 S2C 패킷을 받은 시각과 함께 계속 쌓아 둔다 (스레드)"""
-
-    def __init__(self, s, name):
-        self.s, self.name, self.pk, self.lock = s, name, [], threading.Lock()
-        self.id = s.my_id
-        s.settimeout(None)
-        threading.Thread(target=self._run, daemon=True).start()
-
-    def _run(self):
-        try:
-            while True:
-                t, b = recv_pkt(self.s)
-                with self.lock:
-                    self.pk.append((time.time(), t, b))
-        except (ConnectionError, OSError):
-            pass
-
-    def mark(self):
-        with self.lock:
-            return len(self.pk)
-
-    def since(self, i=0):
-        with self.lock:
-            return self.pk[i:]
-
-    def wait(self, t, frm=0, secs=3.0, pred=None):
-        """frm번째 이후로 type t(이고 pred(body)가 참)인 첫 패킷 → (번호, 시각, body). 없으면 None"""
-        end = time.time() + secs
-        while True:
-            with self.lock:
-                for i in range(frm, len(self.pk)):
-                    ts, tt, b = self.pk[i]
-                    if tt == t and (pred is None or pred(b)):
-                        return i, ts, b
-            if time.time() > end:
-                return None
-            time.sleep(0.005)
-
-    def send(self, t, body=b""):
-        self.s.sendall(pkt(t, body))
-
-
-def move(b):
-    i, x, y, dx, dy, d, sp = struct.unpack("<i5Bf", b)
-    return dict(id=i, x=x, y=y, dx=dx, dy=dy, dir=d, speed=sp)
-
-
-def stage(b):
-    """S2C_StageState → {세션 ID: (apple, appleBox, heart, timeLeft, alive)}"""
-    out = {}
-    for i in range(4):
-        pid, apple, box, heart, left, alive = struct.unpack_from("<iBBBh?", b, i * 10)
-        if pid != -1:
-            out[pid] = (apple, box, heart, left, alive)
-    return out
-
-
-def attack(b):
-    return dict(zip(("bomb", "owner", "x", "y", "reach"), struct.unpack("<iiBBB", b)))
-
-
-def explode(b):
-    return dict(zip(("bomb", "left", "right", "up", "down"), struct.unpack("<iBBBB", b)))
-
-
-def hit(b):
-    return dict(zip(("victim", "attacker", "cause"), struct.unpack("<iiB", b)))
-
-
-def setup(names, room, map_id):
-    """접속·로그인 → 차례로 입장(첫 사람 방장·자리 0) → 맵 선택 → 전원 레디 → 시작. GameStart·MapInfo까지 확인"""
-    recs = [Rec(player(n), n) for n in names]
-    for r in recs:
-        r.send(T["JOIN"], bytes([room]))
-        assert r.wait(T["ENTER"], secs=3), r.name
-    recs[0].send(T["SELECT_MAP"], bytes([map_id]))
-    time.sleep(0.1)
-    for r in recs:
-        r.send(T["READY"], b"\x01")
-    time.sleep(0.2)
-    recs[0].send(T["START"])
-    ok = True
-    for r in recs:
-        g = r.wait(T["GAME_START"], secs=3)
-        m = r.wait(T["MAP_INFO"], secs=3)
-        ok = ok and g is not None and m is not None and g[2][0] == map_id
-    return recs, ok
-
-
-def tap(r, d, hold=0.06):
-    """방향키를 잠깐 눌렀다 뗀다 (출발한 칸은 끝까지 간다: 한 칸 이동)"""
-    r.send(T["INPUT"], bytes([d]))
-    time.sleep(hold)
-    r.send(T["INPUT"], bytes([IN_NONE]))
-
-
-def moves_of(r, pid, frm):
-    return [move(b) for _, t, b in r.since(frm) if t == T["MOVE"] and move(b)["id"] == pid]
 
 
 print("[11/29] game loop: forest / ice / city played to the end over the network")
