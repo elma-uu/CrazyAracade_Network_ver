@@ -28,17 +28,17 @@ check("forest: first StageState = both alive, no apples",
       s0.get(fa.id, (0,) * 4 + (False,))[4] and s0.get(fb.id, (0,) * 4 + (False,))[4]
       and s0[fa.id][0] == 0 and s0[fb.id][0] == 0, str(s0))
 
-# 막힘: (0,0)에서 위(맵 끝)·아래(사과상자 (0,1))는 못 간다 → 방향만 바꾸는 S2C_Move (목적지 = 지금 칸)
+# 막힘: (0,0)에서 위(맵 끝)·아래(사과상자 (0,1))는 못 간다 → 방향만 바꾸는 S2C_Move (위치는 그대로)
 i0 = fb.mark()
 tap(fa, IN_UP)
 time.sleep(0.1)
 tap(fa, IN_DOWN)
 time.sleep(0.15)
 ms = moves_of(fb, fa.id, i0)
-check("forest: blocked by map edge and apple box -> turn-only S2C_Move (dest = own tile), seen by the other player",
-      [(m["dx"], m["dy"], m["dir"]) for m in ms] == [(0, 0, IN_UP), (0, 0, IN_DOWN)], str(ms))
+check("forest: blocked by map edge and apple box -> turn-only S2C_Move (position stays 0,0), seen by the other player",
+      [(m["x"], m["y"], m["dir"]) for m in ms] == [(0.0, 0.0, IN_UP), (0.0, 0.0, IN_DOWN)], str(ms))
 
-# 물풍선 설치 → 오른쪽 (1,0)으로 (2,0은 블록이라 멈춤) → 아래 (1,1): 사거리 1 밖
+# 물풍선 설치 → 오른쪽 (1,0)으로 (2,0은 블록이라 1.0에 딱 붙어 멈춤) → 아래로 한 칸쯤: 가장 가까운 칸이 (1,1) 이상이면 사거리 1 밖
 i0 = fa.mark()
 j0 = fb.mark()
 fa.send(T["ATTACK"])
@@ -50,12 +50,13 @@ fa.send(T["INPUT"], bytes([IN_RIGHT]))
 time.sleep(0.25)
 fa.send(T["INPUT"], bytes([IN_NONE]))
 time.sleep(0.05)
-tap(fa, IN_DOWN)
+tap(fa, IN_DOWN, hold=0.12)
 time.sleep(0.15)
 ms = moves_of(fa, fa.id, i0)
-check("forest: A walks off its own bomb: (0,0)->(1,0), stops at the block, then ->(1,1)",
-      len(ms) >= 2 and (ms[0]["dx"], ms[0]["dy"]) == (1, 0) and (ms[1]["x"], ms[1]["y"], ms[1]["dx"], ms[1]["dy"]) == (1, 0, 1, 1)
-      and ms[0]["speed"] == 1.0, str(ms))
+check("forest: A walks off its own bomb in small steps (1/8 tile per 12 ms), stops touching the block at x=1.0, then goes down",
+      len(ms) >= 9 and ms[0]["dir"] == IN_RIGHT and 0 < ms[0]["x"] <= 0.25 and ms[0]["y"] == 0 and ms[0]["speed"] == 1.0
+      and max(m["x"] for m in ms) == 1.0 and ms[-1]["x"] == 1.0 and ms[-1]["dir"] == IN_DOWN and ms[-1]["ty"] >= 1,
+      f"{len(ms)} moves, first {ms[:1]}, last {ms[-1:]}")
 ex = fa.wait(T["EXPLODE"], i0, secs=2)
 dt = ex[1] - a1[1] if ex and a1 else -1
 check("forest: S2C_Explode about 1 s after the bomb (fuse 20 x 50 ms)", 0.85 <= dt <= 1.3, f"{dt:.3f}s")
@@ -111,7 +112,7 @@ tap(fa, IN_RIGHT)
 m3 = fa.wait(T["MOVE"], i0, secs=1, pred=lambda b: move(b)["id"] == fa.id)
 check("forest: second game in the same room -> new board (bomb 0 again at (0,0)) and A moves again",
       ok and a3 and attack(a3[2])["bomb"] == 0 and (attack(a3[2])["x"], attack(a3[2])["y"]) == (0, 0)
-      and m3 and (move(m3[2])["dx"], move(m3[2])["dy"]) == (1, 0),
+      and m3 and move(m3[2])["dir"] == IN_RIGHT and move(m3[2])["x"] > 0,
       f"{attack(a3[2]) if a3 else None} {move(m3[2]) if m3 else None}")
 fb.s.close()   # 물풍선이 남은 채로 나가도 게임이 끝나고 서버는 계속 돈다
 go = fa.wait(T["GAME_OVER"], i0, secs=2)

@@ -16,7 +16,7 @@ random.seed(SEED)
 print(f"[12/2] stability: 8 clients, 2 rooms, {ROUNDS} games each (seed {SEED}, CA_SEED로 재현)")
 
 # protocol.h의 S2C 패킷 크기 (헤더 3바이트 포함)
-S2C_SIZE = {4: 12, 6: 163, 8: 7, 9: 98, 15: 8, 16: 33, 17: 804, 19: 16, 21: 14, 22: 11, 23: 6,
+S2C_SIZE = {4: 12, 6: 163, 8: 7, 9: 98, 15: 8, 16: 33, 17: 804, 19: 20, 21: 14, 22: 11, 23: 6,
             24: 22, 25: 16, 26: 12, 27: 43, 28: 4, 29: 12}
 GAME_SOFT_LIMIT, GAME_HARD_LIMIT = 40, 90
 

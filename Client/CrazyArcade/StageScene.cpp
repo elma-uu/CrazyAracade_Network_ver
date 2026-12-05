@@ -116,7 +116,7 @@ void StageScene::Update(float deltaTime)
             if (!mPlayers[i]) continue;
             GameClient::MoveView m;
             if (GameClient::TakeMove(i, m))
-                mPlayers[i]->SetNetMove(m.x, m.y, m.destX, m.destY, m.dir, m.speed);
+                mPlayers[i]->SetNetMove(m.x, m.y, m.dir, m.speed);
             if (GameClient::HasStageState() && !GameClient::Stage(i).alive)
                 mPlayers[i]->Die();
             mPlayers[i]->UpdateNetMove(deltaTime);

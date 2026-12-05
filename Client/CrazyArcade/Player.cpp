@@ -218,13 +218,13 @@ void Player::Slide(bool horizontal, int ahead, float& side, float distance)
     side = MoveToward(side, static_cast<float>(footSide), distance * kSlideSpeed);
 }
 
-// 서버가 알려 준 이동
-void Player::SetNetMove(int x, int y, int destX, int destY, int dir, float speed)
+// 서버가 알려 준 위치 (12/5 실수 좌표)
+void Player::SetNetMove(float x, float y, int dir, float speed)
 {
     if (mDead) return;
 
-    // 가까우면 지금 자리에서 이어 가고, 너무 멀면 출발 칸으로 (NetInterp)
-    mNet.SetMove(mPx, mPy, x, y, destX, destY, speed);
+    // 그 위치까지 따라간다. 너무 멀면 바로 옮긴다 (NetInterp)
+    mNet.SetMove(mPx, mPy, x, y, speed);
     mSpeed = speed;
 
     if (dir == IN_UP) mFacing = Dir::Up;
@@ -233,7 +233,7 @@ void Player::SetNetMove(int x, int y, int destX, int destY, int dir, float speed
     else if (dir == IN_RIGHT) mFacing = Dir::Right;
 }
 
-// 서버와 같은 빠르기로 목적 칸까지 간다 (밀렸으면 1.3배로 따라잡기)
+// 서버와 같은 빠르기로 서버 위치까지 간다 (밀렸으면 1.3배로 따라잡기)
 void Player::UpdateNetMove(float deltaTime)
 {
     if (mDead) {

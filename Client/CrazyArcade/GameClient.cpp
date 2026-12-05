@@ -404,7 +404,8 @@ void GameClient::OnGameStart(const S2C_GameStart* p)
 void GameClient::OnMove(const S2C_Move* p)
 {
     if (!sInGame) return;
-    if (p->x >= MAP_TILES || p->y >= MAP_TILES || p->destX >= MAP_TILES || p->destY >= MAP_TILES) return;
+    // 12/5 실수 좌표: 맵 안(0 ~ 19)이 아니거나 NaN이면 버린다 (NaN은 비교가 모두 false)
+    if (!(p->x >= 0.0f && p->x <= MAP_TILES - 1 && p->y >= 0.0f && p->y <= MAP_TILES - 1)) return;
 
     int slot = -1;
     for (int i = 0; i < MAX_ROOM_PLAYER; ++i)
@@ -414,8 +415,6 @@ void GameClient::OnMove(const S2C_Move* p)
     MoveView& m = sMoves[slot];
     m.x = p->x;
     m.y = p->y;
-    m.destX = p->destX;
-    m.destY = p->destY;
     m.dir = p->dir;
     m.speed = p->speed;
     sHasMove[slot] = true;   // 여러 개 오면 마지막 것만 쓴다

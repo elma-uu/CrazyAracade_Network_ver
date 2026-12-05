@@ -135,8 +135,7 @@ public:
 
     // 서버가 보낸 이동
     struct MoveView {
-        int   x = 0, y = 0;           // 출발 칸
-        int   destX = 0, destY = 0;   // 목적 칸
+        float x = 0, y = 0;           // 서버 위치 (칸 단위 실수, 12/5)
         int   dir = IN_DOWN;          // INPUT_DIR
         float speed = 1.0f;
     };

@@ -1,4 +1,5 @@
-// 서버 이동과 클라 보간이 같은 칸에 도착하는지 확인
+// 서버 이동과 클라 보간이 같은 곳에 도착하는지 확인
+// 12/5 (김형민) 칸 단위 이동 → 실수 좌표 이동으로 바꾸면서 다시 씀 (원래 11/22·12/3 김동연)
 // 빌드:
 //   cl /nologo /utf-8 /EHsc /std:c++17 /I Common Tests\MovementCases.cpp Server\CrazyArcadeServer\PlayerMovement.cpp Server\GameWorld.cpp
 //   MovementCases.exe
@@ -30,40 +31,39 @@ static void ClearMap()
         for (int c = 0; c < MAP_TILES; c++)
             blocked[r][c] = false;
 }
+static void Steps(PlayerMovement& mv, int n, const std::function<void(const S2C_Move&)>& onMove)
+{
+    for (int i = 0; i < n; i++) mv.Step(CanWalk, onMove);
+}
+// 몸(한 칸 크기)이 걸친 칸이 모두 갈 수 있는 칸인지
+template<class Walk>
+static bool BodyInOpenTiles(const ServerPlayer& p, Walk walk)
+{
+    const float e = 0.0001f;
+    for (int r = (int)std::floor(p.py + e); r <= (int)std::floor(p.py + 1 - e); r++)
+        for (int c = (int)std::floor(p.px + e); c <= (int)std::floor(p.px + 1 - e); c++)
+            if (!walk(r, c)) return false;
+    return true;
+}
 
-// 클라 보간: Player가 쓰는 NetInterp 그대로 (12/3)
+// 클라 보간: Player가 쓰는 NetInterp 그대로
 struct ClientPlayer {
     float px = 0, py = 0;
     NetInterp net;
-    void SetNetMove(const S2C_Move& m) { net.SetMove(px, py, m.x, m.y, m.destX, m.destY, m.speed); }
+    void SetNetMove(const S2C_Move& m) { net.SetMove(px, py, m.x, m.y, m.speed); }
     void Update(float dt) { net.Update(px, py, dt); }
 };
 
-// 12/2까지의 보간 (받을 때마다 출발 칸으로 옮김). 지연 테스트에서 비교용
-struct OldSnapClient {
-    float px = 0, py = 0, destX = 0, destY = 0, speed = 1.0f;
-    void SetNetMove(const S2C_Move& m)
-    {
-        px = m.x; py = m.y;
-        destX = m.destX; destY = m.destY;
-        speed = m.speed;
-    }
-    static float Toward(float cur, float target, float step)
-    {
-        if (cur < target) return (cur + step > target) ? target : cur + step;
-        return (cur - step < target) ? target : cur - step;
-    }
-    void Update(float dt)
-    {
-        float step = speed * (1000.0f / 96.0f) * dt;
-        px = Toward(px, destX, step);
-        py = Toward(py, destY, step);
-    }
+// 비교용: 받은 위치로 바로 옮기기 (보간 없음)
+struct SnapClient {
+    float px = 0, py = 0;
+    void SetNetMove(const S2C_Move& m) { px = m.x; py = m.y; }
+    void Update(float) {}
 };
 
 // 지연 시뮬레이션 결과
 struct LagResult {
-    int   finalX = 0, finalY = 0;     // 서버 최종 칸
+    float finalX = 0, finalY = 0;     // 서버 최종 위치
     float clientX = 0, clientY = 0;   // 클라 최종 위치
     float maxJump = 0;                // 한 프레임(16ms)에 움직인 최대 거리
     float maxBehind = 0;              // 서버보다 뒤처진 최대 거리
@@ -116,12 +116,12 @@ static LagResult RunWithLag(DelayFn delayMs)
         if (behind > r.maxBehind) r.maxBehind = behind;
         prevX = cl.px; prevY = cl.py;
     }
-    r.finalX = mv.Get(0).x; r.finalY = mv.Get(0).y;
+    r.finalX = mv.Get(0).px; r.finalY = mv.Get(0).py;
     r.clientX = cl.px; r.clientY = cl.py;
     return r;
 }
 
-// 들쭉날쭉한 지연 (30~150ms, 같은 씨앗이면 같은 값)
+// 들쭉날쭉한 지연 (같은 씨앗이면 같은 값)
 struct Jitter {
     unsigned seed;
     int lo, hi;
@@ -139,12 +139,12 @@ int main()
         PlayerMovement mv;
         mv.Spawn(0, 7, 0, 0);
         sent.clear();
-        for (int i = 0; i < 20; i++) mv.Step(CanWalk, onMove);
-        check("MOVE-01", sent.empty() && mv.Get(0).x == 0 && mv.Get(0).y == 0);
+        Steps(mv, 20, onMove);
+        check("MOVE-01", sent.empty() && mv.Get(0).px == 0.0f && mv.Get(0).py == 0.0f);
     }
 
-    // MOVE-02 오른쪽을 누르면 첫 스텝에 S2C_Move 하나 (0,0 → 1,0)
-    // MOVE-03 속도 1.0이면 8스텝(96ms)에 한 칸 도착
+    // MOVE-02 오른쪽을 누르면 첫 스텝에 1/8칸 가고 S2C_Move 하나 (실수 좌표)
+    // MOVE-03 속도 1.0이면 8스텝(96ms)에 정확히 한 칸, 스텝마다 하나씩 보냄
     {
         ClearMap();
         PlayerMovement mv;
@@ -153,41 +153,39 @@ int main()
         sent.clear();
         mv.Step(CanWalk, onMove);
         bool ok = sent.size() == 1 && sent[0].type == S2C_MOVE && sent[0].size == sizeof(S2C_Move)
-            && sent[0].id == 7 && sent[0].x == 0 && sent[0].y == 0
-            && sent[0].destX == 1 && sent[0].destY == 0 && sent[0].dir == IN_RIGHT;
+            && sent[0].id == 7 && sent[0].x == 0.125f && sent[0].y == 0.0f
+            && sent[0].dir == IN_RIGHT && sent[0].speed == 1.0f;
         check("MOVE-02", ok);
 
-        for (int i = 0; i < 6; i++) mv.Step(CanWalk, onMove);
-        bool notYet = mv.Get(0).x == 0;          // 7스텝째는 아직
-        mv.Step(CanWalk, onMove);
-        check("MOVE-03", notYet && mv.Get(0).x == 1 && sent.size() == 1);
+        Steps(mv, 7, onMove);
+        check("MOVE-03", mv.Get(0).px == 1.0f && mv.Get(0).x == 1 && sent.size() == 8 && sent.back().x == 1.0f);
     }
 
-    // MOVE-04 계속 누르고 있으면 칸마다 한 번씩만 보냄 (5칸 = 5개)
-    {
-        ClearMap();
-        PlayerMovement mv;
-        mv.Spawn(0, 7, 0, 0);
-        mv.SetInput(0, IN_RIGHT);
-        sent.clear();
-        for (int i = 0; i < 40; i++) mv.Step(CanWalk, onMove);   // 40스텝 = 5칸
-        bool ok = sent.size() == 5 && mv.Get(0).x == 5;
-        for (size_t k = 0; k < sent.size(); k++)
-            ok = ok && sent[k].x == (int)k && sent[k].destX == (int)k + 1;
-        check("MOVE-04", ok);
-    }
-
-    // MOVE-05 칸 중간에 손을 떼도 그 칸까지는 가고 멈춤
+    // MOVE-04 칸 중간에서 손을 떼면 그 자리에 선다 (예전처럼 다음 칸까지 가지 않음), 그 뒤로는 보내지 않음
     {
         ClearMap();
         PlayerMovement mv;
         mv.Spawn(0, 7, 0, 0);
         mv.SetInput(0, IN_DOWN);
         sent.clear();
-        for (int i = 0; i < 3; i++) mv.Step(CanWalk, onMove);
+        Steps(mv, 3, onMove);
         mv.SetInput(0, IN_NONE);
-        for (int i = 0; i < 20; i++) mv.Step(CanWalk, onMove);
-        check("MOVE-05", mv.Get(0).y == 1 && mv.Get(0).x == 0 && sent.size() == 1);
+        Steps(mv, 20, onMove);
+        check("MOVE-04", mv.Get(0).py == 0.375f && mv.Get(0).y == 0 && sent.size() == 3);
+    }
+
+    // MOVE-05 가장 가까운 칸: 0.5칸을 넘으면 다음 칸 (물풍선·피격·아이템 판정 칸)
+    {
+        ClearMap();
+        PlayerMovement mv;
+        mv.Spawn(0, 7, 0, 0);
+        mv.SetInput(0, IN_RIGHT);
+        Steps(mv, 3, onMove);
+        bool at0 = mv.Get(0).x == 0;          // 0.375
+        Steps(mv, 1, onMove);
+        bool at1 = mv.Get(0).x == 1;          // 0.5 → 1 (반올림)
+        Steps(mv, 36, onMove);
+        check("MOVE-05", at0 && at1 && mv.Get(0).px == 5.0f && mv.Get(0).x == 5);
     }
 
     // MOVE-06 벽 쪽으로 누르면 못 가고, 방향만 바뀐 걸 한 번만 알림
@@ -198,9 +196,9 @@ int main()
         mv.Spawn(0, 7, 0, 0);               // 처음 방향은 아래
         mv.SetInput(0, IN_RIGHT);
         sent.clear();
-        for (int i = 0; i < 20; i++) mv.Step(CanWalk, onMove);
-        bool ok = mv.Get(0).x == 0 && sent.size() == 1
-            && sent[0].destX == 0 && sent[0].destY == 0 && sent[0].dir == IN_RIGHT;
+        Steps(mv, 20, onMove);
+        bool ok = mv.Get(0).px == 0.0f && sent.size() == 1
+            && sent[0].x == 0.0f && sent[0].y == 0.0f && sent[0].dir == IN_RIGHT;
         check("MOVE-06", ok);
     }
 
@@ -210,10 +208,10 @@ int main()
         PlayerMovement mv;
         mv.Spawn(0, 7, 0, 0);
         mv.SetInput(0, IN_UP);
-        for (int i = 0; i < 20; i++) mv.Step(CanWalk, onMove);
+        Steps(mv, 20, onMove);
         mv.SetInput(0, IN_LEFT);
-        for (int i = 0; i < 20; i++) mv.Step(CanWalk, onMove);
-        check("MOVE-07", mv.Get(0).x == 0 && mv.Get(0).y == 0);
+        Steps(mv, 20, onMove);
+        check("MOVE-07", mv.Get(0).px == 0.0f && mv.Get(0).py == 0.0f);
     }
 
     // MOVE-08 이상한 방향 값·빈 자리 입력은 무시
@@ -224,29 +222,86 @@ int main()
         mv.SetInput(0, 9);
         mv.SetInput(2, IN_RIGHT);            // 아무도 없는 자리
         sent.clear();
-        for (int i = 0; i < 20; i++) mv.Step(CanWalk, onMove);
+        Steps(mv, 20, onMove);
         check("MOVE-08", sent.empty() && mv.Get(0).inputDir == IN_NONE && mv.Get(2).sessionId == -1);
     }
 
-    // MOVE-09 숲 맵에서 오른쪽으로 계속 가도 장애물 칸에는 안 들어감
+    // MOVE-09 숲 맵에서 오른쪽·아래로 계속 가도 몸이 장애물 칸에 걸치지 않음
     {
         GameWorld world;
         world.InitBoard(MAP_FOREST);
         auto canWalk = [&](int row, int col) { return world.IsWalkable(row, col); };
         PlayerMovement mv;
         mv.Spawn(0, 7, 0, 0);
-        mv.SetInput(0, IN_RIGHT);
         bool ok = true;
         for (int i = 0; i < 400; i++) {
+            mv.SetInput(0, (i / 25) % 2 ? IN_DOWN : IN_RIGHT);
             mv.Step(canWalk, onMove);
-            ok = ok && world.IsWalkable(mv.Get(0).y, mv.Get(0).x)
-                    && world.IsWalkable(mv.Get(0).destY, mv.Get(0).destX);
+            ok = ok && BodyInOpenTiles(mv.Get(0), canWalk);
         }
         check("MOVE-09", ok);
     }
 
-    // SYNC-01 서버 12ms 스텝 / 클라 16ms 프레임으로 돌려도 클라가 서버와 같은 칸에 도착
-    // SYNC-02 움직이는 동안 클라와 서버 위치 차이는 한 칸 미만
+    // MOVE-10 벽 앞까지는 실수 좌표로 가서 딱 붙어 멈춤 (2.0 = 3번 칸 바로 앞)
+    {
+        ClearMap();
+        blocked[0][3] = true;
+        PlayerMovement mv;
+        mv.Spawn(0, 7, 0, 0);
+        mv.SetInput(0, IN_RIGHT);
+        Steps(mv, 40, onMove);
+        check("MOVE-10", mv.Get(0).px == 2.0f && mv.Get(0).x == 2);
+    }
+
+    // MOVE-11 모서리 보정: 옆으로 0.25칸 걸친 채 아래로 누르면, 열린 칸 쪽으로 미끄러져 들어감
+    // MOVE-12 0.3칸보다 많이 걸쳐 있으면 미끄러지지 않고 멈춤
+    {
+        ClearMap();
+        blocked[1][2] = true;               // (1,0) 아래: 1열은 열림, 2열은 막힘
+        PlayerMovement mv;
+        mv.Spawn(0, 7, 1, 0);
+        mv.SetInput(0, IN_RIGHT);
+        Steps(mv, 2, onMove);               // 1.25
+        mv.SetInput(0, IN_DOWN);
+        Steps(mv, 20, onMove);
+        check("MOVE-11", mv.Get(0).px == 1.0f && mv.Get(0).py > 1.0f);
+
+        PlayerMovement m2;
+        m2.Spawn(0, 7, 1, 0);
+        m2.SetInput(0, IN_RIGHT);
+        Steps(m2, 3, onMove);               // 1.375 (0.375칸 걸침)
+        m2.SetInput(0, IN_DOWN);
+        Steps(m2, 20, onMove);
+        check("MOVE-12", m2.Get(0).px == 1.375f && m2.Get(0).py == 0.0f);
+    }
+
+    // MOVE-13 물풍선: 서 있던 물풍선 칸에서는 빠져나갈 수 있고, 다 빠져나간 뒤에는 다시 못 들어감
+    //   canWalk(출발 칸, 들어갈 칸)은 GameWorld::CanMoveTo와 같은 규칙: 물풍선 칸은 그 칸에서 출발할 때만
+    {
+        ClearMap();
+        const int bombRow = 0, bombCol = 0;
+        auto canWalk = [&](int fr, int fc, int r, int c) {
+            if (!CanWalk(r, c)) return false;
+            if (r == bombRow && c == bombCol) return fr == r && fc == c;
+            return true;
+        };
+        PlayerMovement mv;
+        mv.Spawn(0, 7, 0, 0);               // 물풍선 위에서 시작
+        mv.SetInput(0, IN_RIGHT);
+        for (int i = 0; i < 4; i++) mv.StepFrom(canWalk, onMove);   // 0.5: 아직 걸쳐 있음
+        mv.SetInput(0, IN_LEFT);
+        for (int i = 0; i < 2; i++) mv.StepFrom(canWalk, onMove);   // 걸친 채로는 되돌아갈 수 있음
+        bool backOk = mv.Get(0).px == 0.25f;
+        mv.SetInput(0, IN_RIGHT);
+        for (int i = 0; i < 16; i++) mv.StepFrom(canWalk, onMove);  // 2.25: 완전히 빠져나감
+        mv.SetInput(0, IN_LEFT);
+        for (int i = 0; i < 20; i++) mv.StepFrom(canWalk, onMove);  // 1.0에서 막힘
+        check("MOVE-13", backOk && mv.Get(0).px == 1.0f);
+    }
+
+    // SYNC-01 서버 12ms 스텝 / 클라 16ms 프레임으로 돌려도 클라가 서버와 같은 곳(실수 좌표)에 멈춤
+    // SYNC-02 움직이는 동안 클라와 서버 위치 차이는 반 칸 미만
+    // SYNC-03 모서리에서 꺾을 때 클라가 대각선으로 크게 자르지 않음 (0.2칸 이내)
     {
         ClearMap();
         PlayerMovement mv;
@@ -256,6 +311,7 @@ int main()
 
         int serverMs = 0;
         bool closeEnough = true;
+        float cornerX = -1, minXAfterTurn = 99;
         for (int clientMs = 0; clientMs <= 1500; clientMs += 16) {
             // 입력: 0~280ms 오른쪽, 300~480ms 아래, 그 뒤 뗌
             unsigned char dir = IN_NONE;
@@ -267,60 +323,51 @@ int main()
                 mv.Step(CanWalk, onMove);
                 serverMs += 12;
             }
+            if (clientMs >= 300 && cornerX < 0) cornerX = mv.Get(0).px;
             for (const S2C_Move& m : sent) cl.SetNetMove(m);   // 클라가 받음 (같은 프레임에 반영)
             sent.clear();
             cl.Update(0.016f);
+            if (cl.py > 0.01f && cl.px < minXAfterTurn) minXAfterTurn = cl.px;
 
             float dx = std::fabs(cl.px - mv.Get(0).px), dy = std::fabs(cl.py - mv.Get(0).py);
-            closeEnough = closeEnough && dx < 1.0f && dy < 1.0f;
+            closeEnough = closeEnough && dx < 0.5f && dy < 0.5f;
         }
         const ServerPlayer& s = mv.Get(0);
-        printf("  server tile (%d,%d)  client (%.2f,%.2f)\n", s.x, s.y, cl.px, cl.py);
-        check("SYNC-01", s.x == s.destX && s.y == s.destY && cl.px == (float)s.x && cl.py == (float)s.y);
+        printf("  server (%.3f,%.3f)  client (%.3f,%.3f)  corner x %.3f, client min x after turn %.3f\n",
+               s.px, s.py, cl.px, cl.py, cornerX, minXAfterTurn);
+        check("SYNC-01", cl.px == s.px && cl.py == s.py);
         check("SYNC-02", closeEnough);
+        check("SYNC-03", minXAfterTurn >= cornerX - 0.2f);
     }
 
-    // ---- 12/3 이동 지연 테스트·보간 보정 ----
+    // ---- 지연 (12/3 김동연 테스트를 실수 좌표 이동에 맞춤) ----
     // 한 프레임 정상 이동 = 1.0 × 10.42칸/초 × 0.016초 = 0.167칸, 따라잡기 1.3배면 0.217칸
     {
-        // LAG-01 고정 100ms 지연: 같은 칸에 도착, 튐 없음
+        // LAG-01 고정 100ms 지연: 같은 곳에 멈춤, 튐 없음
         LagResult r = RunWithLag<ClientPlayer>([](int) { return 100; });
-        printf("  LAG-01 100ms: final (%d,%d) client (%.2f,%.2f) maxJump %.3f maxBehind %.2f\n",
+        printf("  LAG-01 100ms: final (%.3f,%.3f) client (%.3f,%.3f) maxJump %.3f maxBehind %.2f\n",
                r.finalX, r.finalY, r.clientX, r.clientY, r.maxJump, r.maxBehind);
-        check("LAG-01", r.clientX == (float)r.finalX && r.clientY == (float)r.finalY && r.maxJump < 0.23f);
+        check("LAG-01", r.clientX == r.finalX && r.clientY == r.finalY && r.maxJump < 0.23f);
 
-        // LAG-02 30~150ms 들쭉날쭉: 예전 방식은 튀고, 지금은 한 프레임 0.23칸 미만으로 부드럽게
-        LagResult oldR = RunWithLag<OldSnapClient>(Jitter{ 7, 30, 150 });
+        // LAG-02 30~150ms 들쭉날쭉: 받은 위치로 바로 옮기면 튀고, 따라가면 한 프레임 0.23칸 미만
+        LagResult snapR = RunWithLag<SnapClient>(Jitter{ 7, 30, 150 });
         LagResult newR = RunWithLag<ClientPlayer>(Jitter{ 7, 30, 150 });
-        printf("  LAG-02 jitter: old maxJump %.3f stall %d / new maxJump %.3f stall %d maxBehind %.2f\n",
-               oldR.maxJump, oldR.stallFrames, newR.maxJump, newR.stallFrames, newR.maxBehind);
-        check("LAG-02", newR.clientX == (float)newR.finalX && newR.clientY == (float)newR.finalY
-                        && newR.maxJump < 0.23f && newR.maxJump < oldR.maxJump);
+        printf("  LAG-02 jitter: snap maxJump %.3f stall %d / interp maxJump %.3f stall %d maxBehind %.2f\n",
+               snapR.maxJump, snapR.stallFrames, newR.maxJump, newR.stallFrames, newR.maxBehind);
+        check("LAG-02", newR.clientX == newR.finalX && newR.clientY == newR.finalY
+                        && newR.maxJump < 0.23f && newR.maxJump < snapR.maxJump);
 
         // LAG-03 들쭉날쭉해도 뒤처짐은 (최대 지연 150ms만큼 + 한 칸) 안쪽
         check("LAG-03", newR.maxBehind < 150.0f / 96.0f + 1.0f);
 
-        // LAG-04 따라잡기: 멈춰 있는 프레임이 예전보다 많지 않음
-        check("LAG-04", newR.stallFrames <= oldR.stallFrames);
+        // LAG-04 따라가기: 멈춰 있는 프레임이 바로 옮기기보다 많지 않음
+        check("LAG-04", newR.stallFrames <= snapR.stallFrames);
 
-        // LAG-05 1초 끊겼다 몰려옴: 너무 멀어지면 출발 칸으로 옮기고 결국 같은 칸
+        // LAG-05 1초 끊겼다 몰려옴: 너무 멀어지면 바로 옮기고 결국 같은 곳
         LagResult spike = RunWithLag<ClientPlayer>([](int sentMs) { return (sentMs > 300 && sentMs < 1300) ? 1000 : 50; });
-        printf("  LAG-05 spike: final (%d,%d) client (%.2f,%.2f) maxJump %.3f\n",
+        printf("  LAG-05 spike: final (%.3f,%.3f) client (%.3f,%.3f) maxJump %.3f\n",
                spike.finalX, spike.finalY, spike.clientX, spike.clientY, spike.maxJump);
-        check("LAG-05", spike.clientX == (float)spike.finalX && spike.clientY == (float)spike.finalY);
-    }
-    {
-        // LAG-06 모서리: 오른쪽으로 가던 중(2.6, 0)에 "3,0 → 3,1" 이 오면 (3,0)을 지나 아래로 (대각선 없음)
-        NetInterp n;
-        float px = 2.6f, py = 0.0f;
-        n.Reset(px, py);
-        n.SetMove(px, py, 3, 0, 3, 1, 1.0f);
-        bool noDiagonal = true;
-        for (int i = 0; i < 20; ++i) {
-            n.Update(px, py, 0.016f);
-            if (px < 3.0f && py > 0.0f) noDiagonal = false;
-        }
-        check("LAG-06", noDiagonal && px == 3.0f && py == 1.0f);
+        check("LAG-05", spike.clientX == spike.finalX && spike.clientY == spike.finalY);
     }
 
     printf("failed: %d\n", failed);

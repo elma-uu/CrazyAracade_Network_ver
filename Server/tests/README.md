@@ -18,6 +18,7 @@ python test_1202_stability.py
 python test_1203_logs.py
 python test_1204_room_rules.py
 python test_1204_client_attack.py
+python test_1205_float_move.py
 ```
 
 다른 exe로 시험하려면 환경 변수 `CA_SERVER_EXE`에 경로를 넣는다.
@@ -39,6 +40,7 @@ python test_1204_client_attack.py
 | `test_1203_logs.py` | 로그 줄마다 시각, 끊긴 이유(closed by client / connection reset / bad packet), RST는 `[error]`가 아님, 무시한 패킷 2000개 → 로그 10줄 + 건너뛴 줄 수, 그동안에도 다른 클라 응답, 방장 맵 300번 변경도 같은 제한 |
 | `test_1204_room_rules.py` | 계획서의 로그인·방 규칙 (Self-Check 근거): 닉네임 중복·빈 이름·공백·16바이트·한글, 없는 방 번호, 정원 4명(`ENTER_FULL`), 방 나가기 → 로비, 시작 조건(아무도/방장만 레디 안 함, 손님 시작, 혼자), 손님 맵 선택 무시, 방장 맵 변경 → 전원 레디 해제, 쓰는 색·7번 색 거절, 33번째 접속 거부 |
 | `test_1204_client_attack.py` | 실제 클라 `NetworkManager.cpp`로 만든 프로브(`client_attack_probe.cpp`, 빌드는 테스트가 함)가 서버에 접속해 `SendAttack` → 자기 칸에 물풍선, 다른 사람도 `S2C_Attack`을 받음, 같은 칸 두 번째는 거절 |
+| `test_1205_float_move.py` | 실수 좌표 이동(12/5): 누르는 동안 12ms마다 1/8칸씩 `S2C_Move`, 떼면 칸 사이에 멈추고 더 보내지 않음, 다른 사람도 같은 위치, 물풍선은 몸 가운데에서 가장 가까운 칸(0.25 → 0열, 0.75 → 1열), 블록 앞 1.0에 딱 붙어 멈춤 |
 | `test_1128_recorddb.cpp` | `RecordDB` 단위 테스트 (C++): 없는 파일, 저장·다시 읽기, 틀린 줄, 65535 상한, 저장 실패 시 원본 유지 |
 | `net.py` | 공용 도우미 (서버 실행, 패킷 만들기·받기, 로그인·입장·시작, 인게임 패킷 기록기 `Rec`·`setup`, 전적 파일 백업·복원) |
 | `run_cpp_test.bat` | C++ 단위 테스트 빌드·실행 (`run_cpp_test.bat test_1128_recorddb`) |

@@ -49,7 +49,7 @@ public:
     static void ToggleFootDebug() { sShowFootDebug = !sShowFootDebug; }
 
     // 온라인 이동
-    void SetNetMove(int x, int y, int destX, int destY, int dir, float speed);
+    void SetNetMove(float x, float y, int dir, float speed);   // 12/5 서버 실수 좌표
     void UpdateNetMove(float deltaTime);
 
     // 탈락하면 물방울에 갇혔다가 쓰러진 모습으로 남는다

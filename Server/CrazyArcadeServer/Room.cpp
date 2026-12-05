@@ -342,7 +342,7 @@ void Room::Update(long long nowMs)
 
     SyncHitPlayers();
     m_world.Advance(*this, static_cast<std::uint64_t>(elapsed),
-        [this] {   // 12ms마다: 이동 → 피격 판정용 위치 갱신 → 도착한 칸의 아이템
+        [this] {   // 12ms마다: 이동 → 피격 판정용 위치 갱신 → 가장 가까운 칸의 아이템
             StepMovement([this](int fromRow, int fromCol, int row, int col) {
                 return m_world.CanMoveTo(fromRow, fromCol, row, col);
             });
@@ -366,9 +366,9 @@ void Room::SyncHitPlayers()
             continue;
         }
         h.id = sp.sessionId;
-        // 판정 칸은 지금 보이는 위치(보간 좌표)에서 가장 가까운 칸 (무적 틱은 GameWorld가 관리)
-        h.row = static_cast<int>(sp.py + 0.5f);
-        h.col = static_cast<int>(sp.px + 0.5f);
+        // 판정 칸은 몸 가운데에서 가장 가까운 칸 (12/5 실수 좌표 이동, 무적 틱은 GameWorld가 관리)
+        h.row = sp.y;
+        h.col = sp.x;
         h.alive = sp.alive && m_stage.IsAlive(i);
     }
 }
@@ -380,7 +380,7 @@ void Room::PickUpItems()
         const ServerPlayer& sp = m_move.Get(i);
         ItemOwner& o = m_stats[i];
         o.slot  = i;
-        o.row   = sp.y;    // 도착한 칸
+        o.row   = sp.y;    // 몸 가운데에서 가장 가까운 칸 (12/5)
         o.col   = sp.x;
         o.alive = true;
         o.apples = m_stage.Get(i).apple;
@@ -414,7 +414,7 @@ bool Room::PlaceBomb(int slot, const C2S_Attack& request)
     SyncHitPlayers();
     BombOwner o = m_stats[slot];                      // 사거리·물풍선 개수
     o.slot   = slot;
-    o.row    = m_hitPlayers[slot].row;                 // 지금 서 있는 칸 (보이는 위치 기준)
+    o.row    = m_hitPlayers[slot].row;                 // 몸 가운데에서 가장 가까운 칸 (12/5)
     o.col    = m_hitPlayers[slot].col;
     o.alive  = m_hitPlayers[slot].alive;
     o.apples = m_stage.Get(slot).apple;               // 숲: 들고 있는 사과만큼 개수가 줄어든다
@@ -511,7 +511,7 @@ void Room::SendGameStart()
 void Room::StepMovement(const std::function<bool(int, int, int, int)>& canWalk)
 {
     if (m_state != RS_PLAYING) return;
-    // 출발할 때마다 S2C_Move
+    // 위치·방향이 바뀐 사람만 S2C_Move (12/5 실수 좌표)
     m_move.StepFrom(canWalk, [this](const S2C_Move& m) { Broadcast(&m); });
 
     // 사과상자 옆이면 사과를 넣는다

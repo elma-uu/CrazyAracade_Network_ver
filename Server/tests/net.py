@@ -243,8 +243,9 @@ class Rec:
 
 
 def move(b):
-    i, x, y, dx, dy, d, sp = struct.unpack("<i5Bf", b)
-    return dict(id=i, x=x, y=y, dx=dx, dy=dy, dir=d, speed=sp)
+    """S2C_Move (12/5 실수 좌표): x, y는 칸 단위 실수, tx·ty는 몸 가운데에서 가장 가까운 칸"""
+    i, x, y, d, sp = struct.unpack("<iffBf", b)
+    return dict(id=i, x=x, y=y, tx=int(x + 0.5), ty=int(y + 0.5), dir=d, speed=sp)
 
 
 def stage(b):
@@ -290,7 +291,7 @@ def setup(names, room, map_id):
 
 
 def tap(r, d, hold=0.06):
-    """방향키를 잠깐 눌렀다 뗀다 (출발한 칸은 끝까지 간다: 한 칸 이동)"""
+    """방향키를 잠깐 눌렀다 뗀다 (12/5 실수 좌표: 누른 시간만큼만 가고 떼면 그 자리에 선다)"""
     r.send(T["INPUT"], bytes([d]))
     time.sleep(hold)
     r.send(T["INPUT"], bytes([IN_NONE]))

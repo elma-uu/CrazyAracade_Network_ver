@@ -155,10 +155,13 @@ struct C2S_Input {
     unsigned short size; PACKET_TYPE type;
     INPUT_DIR dir;
 };
+// 12/5 (김형민) 칸 단위 → 실수 좌표 이동. 서버 12ms 스텝마다 위치나 방향이 바뀐 사람만 보낸다
+//   x, y: 칸 단위 실수 좌표 (정수 = 칸 가운데, x = 열, y = 행). 클라는 이 위치까지 speed로 따라간다
 struct S2C_Move {
     unsigned short size; PACKET_TYPE type;
     int           id;
-    unsigned char x, y, destX, destY, dir;
+    float         x, y;
+    unsigned char dir;
     float         speed;
 };
 struct C2S_Attack { unsigned short size; PACKET_TYPE type; };
