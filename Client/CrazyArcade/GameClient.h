@@ -159,6 +159,9 @@ public:
         bool received = false;
         int  winnerId = -1;          // 무승부면 -1
         int  reason = OVER_NORMAL;   // OVER_NORMAL / OVER_OTHERS_LEFT
+        // 12/1 결과 화면 전적: 판이 끝난 뒤 내 전적과 그 직전 전적 (차이로 +1승 / +1패 표시)
+        int  win = 0, lose = 0;
+        int  prevWin = 0, prevLose = 0;
     };
     static void OnGameOver(const S2C_GameOver* p);
     static bool HasGameOver() { return sGameOver.received; }

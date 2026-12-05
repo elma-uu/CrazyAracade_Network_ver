@@ -616,8 +616,16 @@ void StageScene::RenderOnlineResult(HDC hdc) const
     Gfx::DrawPixelText(hdc, { box.left, box.top + 110, box.right, box.top + 140 },
         why, RGB(200, 220, 255), Gfx::Align::Center, 20);
 
+    // 12/1 내 전적: 서버에 저장된 바뀐 전적 + 이번 판 변화 (무승부는 기록하지 않음)
+    std::wstring change = L"(변화 없음)";
+    if (over.win > over.prevWin)        change = L"(+1승)";
+    else if (over.lose > over.prevLose) change = L"(+1패)";
+    Gfx::DrawPixelText(hdc, { box.left, box.top + 142, box.right, box.top + 170 },
+        L"내 전적  " + std::to_wstring(over.win) + L"승 " + std::to_wstring(over.lose) + L"패  " + change,
+        won ? RGB(255, 220, 60) : RGB(255, 255, 255), Gfx::Align::Center, 20);
+
     // 참가자별 결과: 승리 / 탈락 / 나감 / 패배
-    int y = box.top + 170;
+    int y = box.top + 182;
     for (int i = 0; i < MAX_ROOM_PLAYER; ++i) {
         const GameClient::StartPlayerView& p = start.players[i];
         if (!p.exist) continue;

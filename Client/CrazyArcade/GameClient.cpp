@@ -438,8 +438,12 @@ void GameClient::OnGameOver(const S2C_GameOver* p)
     sGameOver.received = true;
     sGameOver.winnerId = p->winnerId;
     sGameOver.reason = p->reason;
-    // 받는 사람의 바뀐 전적 (서버는 11/30 RecordDB 연결 뒤부터 실제 값을 보낸다)
-    sWins = p->win;
+    // 받는 사람의 바뀐 전적 (11/30부터 서버 records.txt 값). 결과 화면은 직전 값과 비교해 변화를 보여 준다 (12/1)
+    sGameOver.prevWin = sWins;
+    sGameOver.prevLose = sLosses;
+    sGameOver.win = p->win;
+    sGameOver.lose = p->lose;
+    sWins = p->win;      // 로비 "내 정보"도 이 값으로 바뀐다
     sLosses = p->lose;
 }
 
