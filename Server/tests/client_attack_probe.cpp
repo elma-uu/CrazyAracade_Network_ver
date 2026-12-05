@@ -49,6 +49,7 @@ namespace {
 // --- GameClient 대역: NetworkManager가 부르는 것만 ---
 void GameClient::OnEcho(const S2C_Echo*) {}
 void GameClient::OnLoginResult(const S2C_LoginResult* p) { gLogin = p->success; gMyId = p->id; }
+void GameClient::OnOnlineUsers(const S2C_OnlineUsers*) {}   // 12/5 동연 접속자 목록
 void GameClient::OnRoomList(const S2C_RoomList*) {}
 void GameClient::OnRoomEnterResult(const S2C_RoomEnterResult* p) { gEntered = p->success; gSlot = p->slot; }
 void GameClient::OnRoomInfo(const S2C_RoomInfo*) {}

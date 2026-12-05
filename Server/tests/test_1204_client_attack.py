@@ -23,9 +23,11 @@ def build_probe():
                 f'/I "{ROOT}\\Client\\CrazyArcade" /I "{ROOT}\\Common" '
                 f'"{HERE}\\client_attack_probe.cpp" "{ROOT}\\Client\\CrazyArcade\\NetworkManager.cpp" '
                 f'/Fo"{OUT}\\\\" /Fe"{EXE}" ws2_32.lib user32.lib\n')
-    r = subprocess.run(["cmd", "/c", bat], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    # cl은 콘솔 코드 페이지(한글 Windows는 cp949)로 출력한다. 콘솔에 못 찍는 글자가 있어도 테스트가 죽지 않게 바꿔서 찍는다
+    r = subprocess.run(["cmd", "/c", bat], capture_output=True, text=True, encoding="oem", errors="replace")
     if r.returncode != 0:
-        print(r.stdout[-3000:])
+        enc = sys.stdout.encoding or "utf-8"
+        print(r.stdout[-3000:].encode(enc, "replace").decode(enc))
     return r.returncode == 0
 
 
