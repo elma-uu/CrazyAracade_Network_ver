@@ -5,6 +5,8 @@
 #include "NetworkManager.h"
 #include "GameClient.h"
 #include <cstdio>
+#include <cstring>
+#include <string>
 #include <vector>
 
 namespace {
@@ -12,6 +14,17 @@ namespace {
     int gMyId = -1, gSlot = -1;
     S2C_GameStart gStart{};
     std::vector<S2C_Attack> gAttacks;
+    std::vector<S2C_Chat> gChats;   // 12/5
+
+    bool PollChats(size_t want, ULONGLONG ms)
+    {
+        const ULONGLONG end = GetTickCount64() + ms;
+        while (gChats.size() < want && GetTickCount64() < end && NetworkManager::IsConnected()) {
+            NetworkManager::Poll();
+            Sleep(5);
+        }
+        return gChats.size() >= want;
+    }
 
     bool PollUntil(bool& flag, ULONGLONG ms)
     {
@@ -52,6 +65,7 @@ void GameClient::OnGameStart(const S2C_GameStart* p) { gStart = *p; gStarted = t
 void GameClient::OnMove(const S2C_Move*) {}
 void GameClient::OnStageState(const S2C_StageState*) {}
 void GameClient::OnGameOver(const S2C_GameOver*) {}
+void GameClient::OnChat(const S2C_Chat* p) { gChats.push_back(*p); }
 
 int main()
 {
@@ -59,6 +73,23 @@ int main()
     NetworkManager::SendLogin("probe");
     if (!PollUntil(gLogin, 3000)) { std::puts("ERROR login"); return 1; }
     std::printf("LOGIN %d\n", gMyId);
+
+    // 12/5 채팅: 로비에서 SendChat → 서버가 로비 전원(나 포함)에게 S2C_Chat
+    //   1) 한글 한 줄이 그대로 돌아오는지  2) 아주 긴 한글 줄은 글자 중간이 아닌 곳에서 잘려 서버가 받아 주는지
+    {
+        const std::string hello = u8"안녕하세요 probe";
+        NetworkManager::SendChat(hello);
+        const bool got = PollChats(1, 2000);
+        std::printf("CHAT1 %d\n", got && gChats[0].channel == CHAT_LOBBY && gChats[0].id == gMyId
+                                       && hello == gChats[0].message && std::string("probe") == gChats[0].name);
+        std::string longText;
+        for (int i = 0; i < 100; ++i) longText += u8"가";   // 300바이트 → 191바이트 안쪽 글자 경계에서 자름
+        NetworkManager::SendChat(longText);
+        const bool got2 = PollChats(2, 2000);
+        const size_t n = got2 ? std::strlen(gChats[1].message) : 0;
+        std::printf("CHAT2 %d %zu\n", got2 && n % 3 == 0 && n <= MAX_CHAT_LEN - 1 && longText.compare(0, n, gChats[1].message) == 0, n);
+        std::fflush(stdout);
+    }
 
     NetworkManager::SendJoinRoom(1);
     if (!PollUntil(gEntered, 3000)) { std::puts("ERROR join"); return 1; }

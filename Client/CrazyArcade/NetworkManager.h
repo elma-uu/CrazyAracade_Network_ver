@@ -41,6 +41,8 @@ public:
     static void SendInput(INPUT_DIR dir);
     // 물풍선 설치 요청 (12/4 김형민: 빠져 있던 C2S_Attack 송신)
     static void SendAttack();
+    // 12/5 채팅 한 줄 (UTF-8). 넘치는 부분은 글자 중간이 아닌 곳에서 자른다
+    static void SendChat(const std::string& messageUtf8);
 
 private:
     static bool DoRecv();

@@ -46,6 +46,7 @@ namespace {
         case S2C_STAGE_STATE:       return sizeof(S2C_StageState);
         case S2C_TRAIN:             return sizeof(S2C_Train);
         case S2C_GAME_OVER:         return sizeof(S2C_GameOver);
+        case S2C_CHAT:              return sizeof(S2C_Chat);   // 12/5
         default:                    return 0;
         }
     }
@@ -322,6 +323,19 @@ void NetworkManager::SendAttack()
     SendPacket(&p);
 }
 
+// 12/5 (김형민) 받는 사람(로비 전원 / 같은 방)은 서버가 내 상태로 정한다
+void NetworkManager::SendChat(const std::string& messageUtf8)
+{
+    C2S_Chat p = {};
+    p.size = sizeof(p);
+    p.type = C2S_CHAT;
+    size_t len = std::min(messageUtf8.size(), sizeof(p.message) - 1);   // 끝 '\0' 자리는 남긴다
+    while (len > 0 && len < messageUtf8.size() && (static_cast<unsigned char>(messageUtf8[len]) & 0xC0) == 0x80)
+        --len;   // UTF-8 글자 중간에서 자르지 않게
+    memcpy(p.message, messageUtf8.data(), len);
+    SendPacket(&p);
+}
+
 bool NetworkManager::ProcessPacket(unsigned char* packet)
 {
     auto header = reinterpret_cast<PACKET_HEADER*>(packet);
@@ -397,6 +411,9 @@ bool NetworkManager::ProcessPacket(unsigned char* packet)
         break;
     case S2C_GAME_OVER:   // 11/24 (김형민)
         GameClient::OnGameOver(reinterpret_cast<S2C_GameOver*>(packet));
+        break;
+    case S2C_CHAT:        // 12/5 (김형민)
+        GameClient::OnChat(reinterpret_cast<S2C_Chat*>(packet));
         break;
     default: {
         char msg[64];

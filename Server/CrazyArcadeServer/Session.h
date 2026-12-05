@@ -30,6 +30,7 @@ public:
     // 지금 상태에서 받을 수 있는 C2S 패킷인지 (계획서 3.4 표)
     //   접속 직후: Echo, Login / 로비: RoomList, JoinRoom
     //   방: SelectMap, SelectColor, Ready, StartGame, LeaveRoom / 게임 중: Input, Attack
+    //   12/5 채팅(C2S_Chat)은 로비·방에서
     // 방장만 보낼 수 있는 SelectMap·StartGame의 방장 검사는 Room에서 한다
     bool IsAllowed(unsigned char type) const;
 
@@ -84,6 +85,7 @@ private:
     void OnStartGame(const C2S_StartGame* p);     // 방장만
     void OnInput(const C2S_Input* p);             // 게임 중 방향키
     void OnAttack(const C2S_Attack* p);           // 게임 중 물풍선 설치 (11/29 연결)
+    void OnChat(const C2S_Chat* p);               // 12/5 로비 → 로비 전원, 방 → 그 방 사람
 
     int           m_id = -1;
     SOCKET        m_socket = INVALID_SOCKET;
@@ -105,6 +107,11 @@ private:
     int                m_windowLogs = 0;       // 이번 구간에 찍은 줄
     int                m_windowSkipped = 0;    // 이번 구간에 건너뛴 줄
     int                m_skippedTotal = 0;     // 접속한 뒤로 건너뛴 줄
+
+    // 12/5 채팅 도배 제한: 3초에 5줄까지
+    unsigned long long m_chatWindowStart = 0;
+    int                m_chatCount = 0;
+    bool               m_chatWarned = false;   // 이번 구간에 "너무 빨라요" 안내를 이미 보냈는지
 };
 
 // 접속자 전체 (배열 번호 = 세션 ID, 최대 MAX_USER명). 정의는 Server.cpp

@@ -1,4 +1,4 @@
-# 12/4: 클라이언트 C2S_Attack 송신 (김형민)
+# 12/4: 클라이언트 C2S_Attack 송신 (김형민) · 12/5: 클라이언트 채팅 송신도 같은 프로브로
 #   Self-Check 중에 클라이언트가 C2S_Attack을 보내지 않는 것을 찾아 NetworkManager::SendAttack을 추가하고
 #   온라인 스테이지에서 Space·Enter를 누르면 보내게 했다. 여기서는 실제 클라 NetworkManager.cpp로 만든
 #   프로브(client_attack_probe.cpp)가 실제 서버에 접속해 물풍선을 놓는지 본다. 방장은 파이썬 클라이언트
@@ -84,6 +84,11 @@ check("the other player (host) also gets that S2C_Attack", attack_seen is not No
 check("second SendAttack on the same tile -> no second bomb", lines.get("SECOND", [[-1]])[0][0] == 0,
       str(lines.get("SECOND")))
 check("probe finished", "DONE" in lines and probe.returncode == 0, str(probe.returncode))
+# 12/5 채팅: 같은 프로브가 로비에서 NetworkManager::SendChat
+check("client SendChat (Korean) -> S2C_Chat back to the lobby with my id, name and the same text",
+      lines.get("CHAT1", [[0]])[0][0] == 1, str(lines.get("CHAT1")))
+check("client cuts a 300-byte Korean line on a character boundary -> server accepts it (valid UTF-8, <= 191 bytes)",
+      lines.get("CHAT2", [[0, 0]])[0][0] == 1, str(lines.get("CHAT2")))
 check("no [error] in the server log", "[error]" not in srv.text())
 
 host.close()
