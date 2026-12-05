@@ -4,7 +4,7 @@
 
 /* 수정 - 2026-12-05 */
 namespace {
-    int musicVolume = 100, effectVolume = 100;
+    int musicVolume = 20, effectVolume = 20;
     bool muted = false;
     void ApplyVolumes();
 }
