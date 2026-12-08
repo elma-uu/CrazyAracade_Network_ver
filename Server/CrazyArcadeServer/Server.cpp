@@ -1,6 +1,7 @@
 #include "Server.h"
 #include "Room.h"
 #include "Session.h"
+#include "SocketOptions.h"
 #include <WS2tcpip.h>
 #include <atomic>
 #include <chrono>
@@ -207,6 +208,9 @@ void Server::AcceptClients()
         setsockopt(sock, IPPROTO_TCP, TCP_NODELAY,
                    reinterpret_cast<const char*>(&noDelay), sizeof(noDelay));
 
+        // 12/8 B-01: 전원·랜선이 끊긴 클라도 약 10초 안에 끊김으로 처리 (SocketOptions.h)
+        const SocketOptions::Result opt = SocketOptions::EnableDeadPeerDetection(sock);
+
         char ip[INET_ADDRSTRLEN] = "?";
         inet_ntop(AF_INET, &addr.sin_addr, ip, sizeof(ip));
 
@@ -222,6 +226,9 @@ void Server::AcceptClients()
         g_sessions[id].Init(id, sock);
         std::cout << "[" << id << "] connected from " << ip << ":"
                   << ntohs(addr.sin_port) << std::endl;
+        if (!opt.keepAlive || !opt.maxRetrans)
+            std::cout << "[" << id << "] warning: dead-peer detection not fully enabled (keepalive="
+                      << opt.keepAlive << ", maxrt=" << opt.maxRetrans << ")" << std::endl;
     }
 }
 

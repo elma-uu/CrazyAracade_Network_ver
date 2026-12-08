@@ -13,7 +13,7 @@ public:
     void Run();
 
     // WSAEWOULDBLOCK이 나올 때까지 accept 반복
-    // 새 소켓도 FIONBIO + TCP_NODELAY로 설정
+    // 새 소켓도 FIONBIO + TCP_NODELAY + keepalive·TCP_MAXRT로 설정 (12/8 B-01)
     void AcceptClients();
 
     // ST_FREE인 SESSION 번호 (없으면 -1 → 접속 거부)

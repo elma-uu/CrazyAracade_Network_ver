@@ -2,6 +2,7 @@
 #include "Room.h"
 #include "Server.h"
 #include "RecordDB.h"
+#include "SocketOptions.h"
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -98,6 +99,8 @@ bool SESSION::FlushSend()
             if (err != WSAEWOULDBLOCK) {   // 진짜 에러 → 접속 종료
                 if (IsPeerReset(err)) {
                     SetCloseReason("connection reset");
+                } else if (SocketOptions::IsPeerLost(err)) {   // 12/8 B-01: 응답 없이 사라짐
+                    SetCloseReason("connection lost (no response)");
                 } else {
                     std::cout << "[" << m_id << "] ";
                     PrintSocketError("send", err);
@@ -143,6 +146,8 @@ bool SESSION::DoRecv()
                 return true;
             if (IsPeerReset(err)) {      // 상대가 강제로 끊음 (12/3: 에러가 아니라 끊긴 이유로)
                 SetCloseReason("connection reset");
+            } else if (SocketOptions::IsPeerLost(err)) {   // 12/8 B-01: keepalive·재전송 시간 초과
+                SetCloseReason("connection lost (no response)");
             } else {
                 std::cout << "[" << m_id << "] ";
                 PrintSocketError("recv", err);
