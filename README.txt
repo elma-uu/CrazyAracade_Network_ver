@@ -1,4 +1,4 @@
-Crazy Arcade Online v0.0
+Crazy Arcade Online v0.1
 네트워크 게임 프로그래밍 텀프로젝트 (김형민, 김동연, 민규동)
 
 [폴더]
