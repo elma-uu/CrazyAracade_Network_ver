@@ -24,6 +24,38 @@ namespace {
         }
     }
 
+    constexpr int kConnectTimeoutMs = 2000;
+
+    // 논블로킹 소켓으로 접속하고 timeoutMs만 기다린다, 성공하면 0, 실패하면 윈속 오류 코드
+    int ConnectWithTimeout(SOCKET sock, const sockaddr_in& addr, int timeoutMs)
+    {
+        if (connect(sock, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0) return 0;
+
+        int err = WSAGetLastError();
+        if (err != WSAEWOULDBLOCK) return err;
+
+        fd_set writeSet, errorSet;
+        FD_ZERO(&writeSet);
+        FD_ZERO(&errorSet);
+        FD_SET(sock, &writeSet);
+        FD_SET(sock, &errorSet);
+        timeval tv = {};
+        tv.tv_sec = timeoutMs / 1000;
+        tv.tv_usec = (timeoutMs % 1000) * 1000;
+
+        int ready = select(0, nullptr, &writeSet, &errorSet, &tv);
+        if (ready == 0) return WSAETIMEDOUT;
+        if (ready == SOCKET_ERROR) return WSAGetLastError();
+        if (FD_ISSET(sock, &errorSet)) {
+            int soError = 0;
+            int len = sizeof(soError);
+            getsockopt(sock, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&soError), &len);
+            if (soError == 0) soError = WSAECONNREFUSED;
+            return soError;
+        }
+        return 0;
+    }
+
     // 종류별 패킷 크기, 0이면 모르는 종류
     int ExpectedSize(unsigned char type)
     {
@@ -82,16 +114,15 @@ bool NetworkManager::Connect(const char* ip, unsigned short port)
         return false;
     }
 
-    // 블로킹으로 접속한다
-    if (connect(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR) {
-        sLastError = ConnectErrorText(WSAGetLastError());
+    // 논블로킹으로 접속하고 2초까지만 기다린다
+    u_long noblock = 1;
+    ioctlsocket(sock, FIONBIO, &noblock);
+    int err = ConnectWithTimeout(sock, addr, kConnectTimeoutMs);
+    if (err != 0) {
+        sLastError = ConnectErrorText(err);
         closesocket(sock);
         return false;
     }
-
-    // 이후로는 논블로킹
-    u_long noblock = 1;
-    ioctlsocket(sock, FIONBIO, &noblock);
 
     // Nagle 끄기
     BOOL nodelay = TRUE;
