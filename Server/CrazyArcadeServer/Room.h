@@ -67,7 +67,7 @@ public:
     // C2S_Attack: 그 자리 플레이어의 지금 칸·사거리·개수로 물풍선 설치 (성공하면 S2C_Attack 방 전체)
     bool PlaceBomb(int slot, const C2S_Attack& request);
 
-    // 사과나무가 터지면 Stage().AddApples를 부르면 된다
+    // 사과나무: Update에서 GameWorld가 알려주면 Stage().AddApples (12/8)
     StageState& Stage() { return m_stage; }
     // 방 전원에게 S2C_StageState
     void SendStageState();

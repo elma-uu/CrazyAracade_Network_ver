@@ -88,7 +88,8 @@ public:
     template<class Room, class Move>
     void Advance(Room& room, std::uint64_t elapsedMs, Move stepMovement,
         HitPlayer (&players)[MAX_ROOM_PLAYER],
-        const std::function<void(const S2C_Hit&)>& applyHit = {})
+        const std::function<void(const S2C_Hit&)>& applyHit = {},
+        const std::function<void(const ServerBomb&)>& appleTree = {})
     {
         clock.Advance(elapsedMs, [&] {
             stepMovement();
@@ -97,11 +98,11 @@ public:
                     if (applyHit) applyHit(p);
                     room.Broadcast(&p);
                 }, [&room](const S2C_ItemSpawn& p) { room.Broadcast(&p); });
-        }, [this, &room, &players, &applyHit] {
+        }, [this, &room, &players, &applyHit, &appleTree] {
             for (auto& player : players)
                 if (player.invincibleTicks > 0) --player.invincibleTicks;
             StepBomb([&room](const S2C_Explode& p) { room.Broadcast(&p); },
-                [&room](const S2C_BlockBreak& p) { room.Broadcast(&p); });
+                [&room](const S2C_BlockBreak& p) { room.Broadcast(&p); }, appleTree);
             CheckHits(players, [&](const S2C_Hit& p) {
                 if (applyHit) applyHit(p);
                 room.Broadcast(&p);
@@ -116,10 +117,14 @@ public:
     void CheckHits(HitPlayer (&players)[MAX_ROOM_PLAYER],
         const std::function<void(const S2C_Hit&)>& broadcast);
     void StepBomb();
+    /* 수정 - 2026-12-08 */
+    // appleTree: 숲에서 물줄기가 사과나무에 막히면 그 물풍선으로 불린다 (원본 ForestStage::OnFlameBlocked)
     void StepBomb(const std::function<void(const S2C_Explode&)>& broadcast,
-        const std::function<void(const S2C_BlockBreak&)>& blockBreak = {});
+        const std::function<void(const S2C_BlockBreak&)>& blockBreak = {},
+        const std::function<void(const ServerBomb&)>& appleTree = {});
     void ResolveExplosion(ServerBomb& bomb,
-        const std::function<void(const S2C_BlockBreak&)>& blockBreak = {});
+        const std::function<void(const S2C_BlockBreak&)>& blockBreak = {},
+        const std::function<void(const ServerBomb&)>& appleTree = {});
     bool InitBoard(MAP_ID id);
     /* 수정 - 2026-12-04 */
     // 서버가 유지하는 출발/도착 타일을 전달한다. 겹쳐 서 있던 플레이어도 탈출 가능.

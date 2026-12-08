@@ -350,7 +350,13 @@ void Room::Update(long long nowMs)
             PickUpItems();
         },
         m_hitPlayers,
-        [this](const S2C_Hit& hit) { ApplyHit(hit); });   // 물풍선·기차 피격 → 스테이지 규칙
+        [this](const S2C_Hit& hit) { ApplyHit(hit); },    // 물풍선·기차 피격 → 스테이지 규칙
+        [this](const ServerBomb& bomb) {                   // 12/8 숲: 사과나무를 맞힌 물풍선 주인에게 사과 1개
+            const int slot = FindSlot(bomb.ownerId);
+            if (slot == -1) return;                        // 물풍선 주인이 이미 나감
+            m_stage.AddApples(slot, 1);                    // 탈락한 사람은 StageState가 무시한다
+            ApplyStageChange();                            // 바뀌었으면 S2C_StageState
+        });
 
     StepStageTimer(static_cast<int>(elapsed));   // 도시: 시간 감소 (다른 맵은 아무 일도 없음)
 }

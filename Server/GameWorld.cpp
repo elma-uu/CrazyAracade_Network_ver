@@ -153,7 +153,8 @@ void GameWorld::StepBomb()
 
 /* 수정 - 2026-11-19 */
 void GameWorld::StepBomb(const std::function<void(const S2C_Explode&)>& broadcast,
-    const std::function<void(const S2C_BlockBreak&)>& blockBreak)
+    const std::function<void(const S2C_BlockBreak&)>& blockBreak,
+    const std::function<void(const ServerBomb&)>& appleTree)
 {
     /* 수정 - 2026-12-03 */
     std::vector<size_t> pending;
@@ -176,7 +177,7 @@ void GameWorld::StepBomb(const std::function<void(const S2C_Explode&)>& broadcas
     igniteCovered(); // 이미 남아 있는 물줄기 위에 설치한 경우
     for (size_t next = 0; next < pending.size(); ++next) {
         ServerBomb& bomb = bombs[pending[next]];
-        ResolveExplosion(bomb, blockBreak);
+        ResolveExplosion(bomb, blockBreak, appleTree);
         S2C_Explode packet{};
         packet.size = sizeof(packet);
         packet.type = S2C_EXPLODE;
@@ -196,9 +197,10 @@ void GameWorld::StepBomb(const std::function<void(const S2C_Explode&)>& broadcas
 
 /* 수정 - 2026-11-13 */
 void GameWorld::ResolveExplosion(ServerBomb& bomb,
-    const std::function<void(const S2C_BlockBreak&)>& blockBreak)
+    const std::function<void(const S2C_BlockBreak&)>& blockBreak,
+    const std::function<void(const ServerBomb&)>& appleTree)
 {
-    constexpr int empty = 0, box = 1, balloon = 9;
+    constexpr int empty = 0, box = 1, tree = 2, balloon = 9;
     board[bomb.row][bomb.col].obstacle = empty;
 
     auto spread = [&](int dRow, int dCol) {
@@ -222,7 +224,12 @@ void GameWorld::ResolveExplosion(ServerBomb& bomb,
                 distance = step;
                 break;
             }
-            if (tile.obstacle != empty && tile.obstacle != balloon) break;
+            if (tile.obstacle != empty && tile.obstacle != balloon) {
+                /* 수정 - 2026-12-08 */
+                // 숲: 사과나무는 그대로 남고, 물풍선 주인이 사과 1개를 얻는다 (원본 ForestStage::OnFlameBlocked)
+                if (mapId == MAP_FOREST && tile.obstacle == tree && appleTree) appleTree(bomb);
+                break;
+            }
             distance = step;
         }
         return distance;

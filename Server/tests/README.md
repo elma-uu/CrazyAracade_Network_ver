@@ -20,6 +20,7 @@ python test_1204_room_rules.py
 python test_1204_client_attack.py
 python test_1205_float_move.py
 python test_1205_chat.py
+python test_1208_apple_tree.py
 ```
 
 다른 exe로 시험하려면 환경 변수 `CA_SERVER_EXE`에 경로를 넣는다.
@@ -43,6 +44,7 @@ python test_1205_chat.py
 | `test_1204_client_attack.py` | 실제 클라 `NetworkManager.cpp`로 만든 프로브(`client_attack_probe.cpp`, 빌드는 테스트가 함)가 서버에 접속해 `SendAttack` → 자기 칸에 물풍선, 다른 사람도 `S2C_Attack`을 받음, 같은 칸 두 번째는 거절. 12/5부터 `SendChat`도: 한글 한 줄이 그대로 돌아옴, 300바이트 줄은 글자 경계에서 잘려 서버가 받아 줌 |
 | `test_1205_float_move.py` | 실수 좌표 이동(12/5): 누르는 동안 12ms마다 1/8칸씩 `S2C_Move`, 떼면 칸 사이에 멈추고 더 보내지 않음, 다른 사람도 같은 위치, 물풍선은 몸 가운데에서 가장 가까운 칸(0.25 → 0열, 0.75 → 1열), 블록 앞 1.0에 딱 붙어 멈춤 |
 | `test_1205_chat.py` | 채팅(12/5): 로비 채팅은 로비 전원(나 포함), 방 채팅은 그 방만(로비·다른 방에 안 감), 게임 중 채팅은 무시하고 접속 유지, 제어 문자 → 공백·앞뒤 공백 제거, 빈 줄·깨진 UTF-8 버림, `\0` 없는 192바이트 → 191바이트, 3초에 7줄 → 5줄 + 본인에게만 안내 1줄, 3초 뒤 다시 가능, 크기가 틀린 `C2S_Chat`은 끊김 |
+| `test_1208_apple_tree.py` | 숲 사과나무(12/8, U-02): 블록을 부수고 (11,1)까지 걸어가 왼쪽 사과나무를 맞히면 왼쪽 물줄기 0, 놓은 사람 사과 1개가 `S2C_StageState`로 방 전원에게, 블록을 부술 때는 0개, 나무는 남아 다시 맞히면 2개, 아무도 안 맞음 |
 | `test_1128_recorddb.cpp` | `RecordDB` 단위 테스트 (C++): 없는 파일, 저장·다시 읽기, 틀린 줄, 65535 상한, 저장 실패 시 원본 유지 |
 | `net.py` | 공용 도우미 (서버 실행, 패킷 만들기·받기, 로그인·입장·시작, 인게임 패킷 기록기 `Rec`·`setup`, 전적 파일 백업·복원) |
 | `run_cpp_test.bat` | C++ 단위 테스트 빌드·실행 (`run_cpp_test.bat test_1128_recorddb`) |

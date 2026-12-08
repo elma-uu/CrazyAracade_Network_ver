@@ -282,5 +282,52 @@ int main()
     players[0].invincibleTicks = 0;
     world.CheckHits(players, [&](const S2C_Hit& p) { hitRoom.Broadcast(&p); });
     check("HIT-12", hitRoom.hits.size() == 2); // 동일 폭발은 피해자당 한 번
+
+    /* 수정 - 2026-12-08 (김형민) */
+    // 숲 사과나무(2): 물줄기가 막히면 appleTree(그 물풍선)가 불린다. 나무는 그대로 남는다 (원본 OnFlameBlocked)
+    // 숲 1행: (1,9)·(1,10)이 사과나무, (1,7)·(1,8)은 빈 칸
+    world.InitBoard(MAP_FOREST);
+    std::vector<int> appleOwners;
+    auto onTree = [&](const ServerBomb& b) { appleOwners.push_back(b.ownerSlot); };
+    ServerBomb nextToTree{10, 2, 1, 8, 1};
+    world.ResolveExplosion(nextToTree, {}, onTree);
+    S2C_MapInfo treeInfo{};
+    world.BuildMapInfo(treeInfo);
+    check("APPLE-01", appleOwners.size() == 1 && appleOwners[0] == 2 && nextToTree.reachR == 0);
+    check("APPLE-02", treeInfo.obstacle[1][9] == 2 && !world.IsWalkable(1, 9));
+    appleOwners.clear();
+    ServerBomb shortOfTree{11, 0, 1, 7, 1};   // 사거리 1은 (1,8)까지
+    world.ResolveExplosion(shortOfTree, {}, onTree);
+    const bool notReached = appleOwners.empty() && shortOfTree.reachR == 1;
+    ServerBomb longReach{12, 0, 1, 7, 2};      // 사거리 2면 (1,9) 나무에 닿는다
+    world.ResolveExplosion(longReach, {}, onTree);
+    check("APPLE-03", notReached && appleOwners.size() == 1 && longReach.reachR == 1);
+
+    // 도시의 2는 사과나무가 아니다 (도시 1행 (1,3))
+    world.InitBoard(MAP_CITY);
+    appleOwners.clear();
+    ServerBomb cityBomb{13, 0, 1, 2, 1};
+    world.ResolveExplosion(cityBomb, {}, onTree);
+    check("APPLE-04", appleOwners.empty() && cityBomb.reachR == 0);
+
+    // StepBomb: 터지는 틱에 한 번만 (물줄기가 남아 있는 동안 다시 불리지 않는다)
+    world.InitBoard(MAP_FOREST);
+    appleOwners.clear();
+    C2S_Attack appleAttack{sizeof(C2S_Attack), C2S_ATTACK};
+    BombOwner treeOwner{3, 1, 8, true};
+    const bool placed = world.PlaceBomb(appleAttack, treeOwner);
+    int explodes = 0;
+    for (int tick = 0; tick < 30; ++tick)
+        world.StepBomb([&](const S2C_Explode&) { ++explodes; }, {}, onTree);
+    check("APPLE-05", placed && explodes == 1 && appleOwners == std::vector<int>{3});
+
+    // 방 연결용 Advance도 같은 콜백을 넘긴다
+    struct QuietRoom { void Broadcast(const void*) {} } quiet;
+    HitPlayer nobody[MAX_ROOM_PLAYER]{};
+    world.InitBoard(MAP_FOREST);
+    appleOwners.clear();
+    world.PlaceBomb(appleAttack, treeOwner);
+    world.Advance(quiet, 1200, [] {}, nobody, {}, onTree);
+    check("APPLE-06", appleOwners == std::vector<int>{3});
     return failed;
 }
